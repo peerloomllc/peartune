@@ -1,12 +1,15 @@
 // The GitHub upload's result files must be readable under `set -e`.
 //
-// Each parallel upload worker writes "<http code> <speed> <name>" to a .meta file and the
-// parent reads them back with `read -r`. `read` returns 1 at end-of-file when the line has
-// no trailing newline - it still fills the variables, but under set -e the script dies on the
-// spot. That is how the 1.0.6 run (2026-08-29) ended right after "done: PearTune-1.0.6.dmg":
-// the release was complete on GitHub and every step after it (Zapstore, Play, App Store,
-// the community-store gate, the announcement) silently never ran. Both halves are pinned:
-// the writer emits the newline, and the reader tolerates its absence anyway.
+// Each parallel upload worker writes its result to a file and the parent reads it back.
+// `read` returns 1 at end-of-file when the line has no trailing newline - it still fills the
+// variables, but under set -e the script dies on the spot. That is how the 1.0.6 run
+// (2026-08-29) ended right after "done: PearTune-1.0.6.dmg": the release was complete on
+// GitHub and every step after it (Zapstore, Play, App Store, the community-store gate, the
+// announcement) silently never ran.
+//
+// The upload moved to peerloom-release (release_upload_assets) in phase 2 of the shared
+// release library. There each worker writes "<http code>\n" to <n>.code and the parent reads
+// it with `cat`, which has no end-of-file failure. Both halves are pinned against that file.
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -15,13 +18,20 @@ const path = require('path')
 const { spawnSync } = require('child_process')
 
 const SCRIPT = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'release.sh'), 'utf8')
+const LIB = fs.readFileSync(path.join(__dirname, '..', '..', 'peerloom-release', 'release-lib.sh'), 'utf8')
 
-test('the upload worker writes its result WITH a trailing newline', () => {
-  assert.match(SCRIPT, /printf '%s %s\\n' "\$_res" "\$_n" > "\$\{_UPLOAD_DIR\}\/\$\{_slot\}\.meta"/)
+test('the release uploads through the shared library', () => {
+  assert.match(SCRIPT, /release_upload_assets "\$UPLOAD_URL"/)
 })
 
-test('the result reader survives a line with no newline', () => {
-  assert.match(SCRIPT, /read -r _code _spd _name < "\$_m" \|\| true/)
+test('the upload worker writes its result WITH a trailing newline', () => {
+  assert.match(LIB, /printf '%s\\n' "\$code" > "\$dir\/\$1\.code"/)
+})
+
+test('the result reader cannot fail on a line with no newline', () => {
+  // cat, not read: no end-of-file status for set -e to trip over.
+  assert.match(LIB, /code=\$\(cat "\$dir\/\$i\.code" 2>\/dev\/null \|\| echo 000\)/)
+  assert.doesNotMatch(LIB, /read -r[^\n]*< "\$dir\/\$\w+\.code"/)
 })
 
 test('the shape itself: read on a newline-less line exits 1, which set -e turns into a dead run', () => {
