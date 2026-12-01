@@ -538,6 +538,42 @@ button.scanbtn { display: inline-flex; align-items: center; justify-content: cen
 .obwhy > div { display: flex; gap: .6rem; align-items: flex-start; }
 .obwhy > div > svg { flex: none; color: var(--color-primary); margin-top: .12rem; }
 .obwhy span { font-size: .85rem; line-height: 1.45; }
+/* Setup picture cards (src/ui/SetupPictures.jsx). Still under Reduce motion. */
+.pic { display: block; width: 100%; max-width: 22rem; height: auto; margin: .2rem auto .4rem; }
+.pic-icon { flex: none; width: 64px; height: 64px; }
+.pic-icon.sm { width: 44px; height: 44px; }
+.pic-eq, .pic-wave { transform-box: fill-box; transform-origin: bottom; animation: pic-eq .9s ease-in-out infinite; }
+.pic-wave { transform-origin: center; animation-duration: 1s; }
+.pic-d2 { animation-delay: .3s; } .pic-d3 { animation-delay: .6s; }
+.pic-note { animation: pic-note 3s ease-in-out infinite; }
+.pic-n2 { animation-delay: 1s; } .pic-n3 { animation-delay: 2s; }
+.pic-ring { transform-box: fill-box; transform-origin: center; animation: pic-ring 2s ease-out infinite; }
+.pic-bob { animation: pic-bob 2.4s ease-in-out infinite; }
+.pic-pass { animation: pic-pass 2s ease-in-out infinite; }
+.pic-timer { animation: pic-timer 10s linear infinite; }
+.pic-scan { animation: pic-scan 1.6s ease-in-out infinite; }
+.pic-hold { transform-box: fill-box; transform-origin: center; animation: pic-hold 4s ease-in-out infinite; }
+.pic-ok { transform-box: fill-box; transform-origin: center; animation: pic-ok 4s ease-out infinite; }
+@keyframes pic-eq { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+@keyframes pic-note { 0% { transform: translate(0, 0); opacity: 0; } 12% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translate(158px, -6px); opacity: 0; } }
+@keyframes pic-ring { 0% { transform: scale(.6); opacity: .7; } 100% { transform: scale(1.6); opacity: 0; } }
+@keyframes pic-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes pic-pass { 0% { transform: translateX(0); opacity: 0; } 20%, 80% { opacity: 1; } 100% { transform: translateX(26px); opacity: 0; } }
+@keyframes pic-timer { 0% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 75; } }
+@keyframes pic-scan { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(34px); } }
+@keyframes pic-hold { 0%, 100% { transform: translate(0, 0) rotate(-8deg); } 50% { transform: translate(-6px, -2px) rotate(-8deg); } }
+@keyframes pic-ok { 0%, 70% { opacity: 0; transform: scale(.4); } 80% { opacity: 1; transform: scale(1.15); } 88%, 100% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .pic-eq, .pic-wave, .pic-note, .pic-ring, .pic-bob, .pic-pass, .pic-timer, .pic-scan, .pic-hold, .pic-ok { animation: none; }
+  .pic-extra { opacity: 0; }
+}
+/* The "whose library" answers as picture cards. */
+.onboard button.obpick { display: flex; align-items: center; gap: 1rem; text-align: left; padding: 1rem; border-radius: 14px; }
+.onboard button.obpick.lead { border-color: var(--color-primary); }
+.onboard button.obpick.demo { border-style: dashed; background: transparent; padding: .8rem 1rem; }
+.obpick .t { display: block; font-size: 1.05rem; font-weight: 600; }
+.obpick .s { display: block; font-size: .8rem; line-height: 1.4; color: var(--color-text-secondary); margin-top: .15rem; font-weight: 400; }
+
 /* A card that is one paragraph of guidance (the "whose library" answers). */
 .onboard .namebox > p.sm { margin: 0; line-height: 1.5; }
 /* Separates the two "I have a server" answers from the "I don't have one yet" demo, so the

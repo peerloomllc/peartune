@@ -24,6 +24,7 @@ import {
   WarningCircle, LockKey, DeviceMobile, MusicNotesPlus, XCircle, CheckSquare, Square, Quotes
 } from '@phosphor-icons/react'
 import { call, on, haptic } from './bridge'
+import { HomeToPhone, MineIcon, FriendIcon, DemoIcon, ScanCode } from './SetupPictures'
 import { friendlyError, redact, reportUrl, reportMailto } from './errors.mjs'
 import { loadThemePref, applyThemePref, onSystemThemeChange } from './theme'
 import { shouldShowNudge } from './donation'
@@ -7899,6 +7900,7 @@ function Onboarding ({
       <div className='center onboard'>
         <Wordmark />
         <p className='muted'>Your music, or a friend’s. Anywhere.</p>
+        <HomeToPhone />
         <div className='namebox obwhy'>
           <div><MusicNotes size={18} weight='bold' /><span>Plays straight off a computer you or a friend owns - an Umbrel, a NAS, an old desktop.</span></div>
           <div><LockKey size={18} weight='bold' /><span>No account, no cloud copy of the files, and nothing on that machine exposed to the internet.</span></div>
@@ -7915,13 +7917,19 @@ function Onboarding ({
   if (phase === 'whose') {
     return (
       <div className='center onboard'>
-        <Wordmark />
+        {owner ? <Wordmark /> : <h1>Whose music is it?</h1>}
         <p className='muted'>PearTune plays from a <b>PearTune server</b>: a computer with the music on it, running the PearTune host.</p>
         {!owner
           ? (
             <>
-              <button className='primary' onClick={() => { haptic('light'); setOwner('mine') }}>It’s mine</button>
-              <button onClick={() => { haptic('light'); setOwner('friend') }}>It’s a friend’s</button>
+              <button className='obpick lead' onClick={() => { haptic('light'); setOwner('mine') }}>
+                <MineIcon />
+                <span><span className='t'>It’s mine</span><span className='s'>My own computer, NAS or Umbrel. I’ll set it up.</span></span>
+              </button>
+              <button className='obpick' onClick={() => { haptic('light'); setOwner('friend') }}>
+                <FriendIcon />
+                <span><span className='t'>It’s a friend’s</span><span className='s'>They run PearTune and will let my phone in.</span></span>
+              </button>
             </>
             )
           : (
@@ -7964,13 +7972,13 @@ function Onboarding ({
         {onDemo && !owner && (
           <>
             <div className='obsep' />
-            <button onClick={onDemo} disabled={demoStarting}>
-              {demoStarting ? 'Setting up…' : 'I don’t have one yet'}
+            <button className='obpick demo' onClick={onDemo} disabled={demoStarting}>
+              <DemoIcon />
+              <span>
+                <span className='t'>{demoStarting ? 'Setting up…' : 'I don’t have one yet'}</span>
+                <span className='s'>Play a few sample tracks that come with the app, so you can look around first.</span>
+              </span>
             </button>
-            <p className='muted sm hint'>
-              Play a few sample tracks that come with the app, so you can look around before you
-              have a library to connect to.
-            </p>
           </>
         )}
         {!owner && <button onClick={() => { haptic('light'); setPhase('names') }}>Back</button>}
@@ -8035,6 +8043,7 @@ function Onboarding ({
             ? 'Scan the pairing code from their dashboard - or paste the link they sent you.'
             : 'Show the pairing code on the server’s dashboard and scan it - or paste the link under it.'}
       </p>
+      <ScanCode />
       <Problem error={error} />
 
       <button className='primary scanbtn' onClick={() => { haptic('medium'); onScan() }} disabled={!ready}>
