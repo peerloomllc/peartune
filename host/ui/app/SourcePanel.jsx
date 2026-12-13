@@ -134,33 +134,48 @@ export function SourcePanel ({ state, refresh, toast, embedded = false, onSaved 
   }
   const test = async () => {
     setBusy('test')
-    const r = await api('/api/source/test', form())
-    setBusy(null)
-    if (!r.ok) return notify('Connection failed', r.error || 'The music source could not be reached.')
-    notify(
-      r.tracks ? 'Connection successful' : 'No music found',
-      r.tracks
-        ? <>PearTune reached the music source and found <span className='hl'>{tracks(r.tracks)}</span>.</>
-        : 'The music source is reachable, but no tracks were found there. Check the folder path or the server credentials.'
-    )
+    try {
+      const r = await api('/api/source/test', form())
+      if (!r.ok) return notify('Connection failed', r.error || 'The music source could not be reached.')
+      notify(
+        r.tracks ? 'Connection successful' : 'No music found',
+        r.tracks
+          ? <>PearTune reached the music source and found <span className='hl'>{tracks(r.tracks)}</span>.</>
+          : 'The music source is reachable, but no tracks were found there. Check the folder path or the server credentials.'
+      )
+    } catch (e) {
+      notify('Connection failed', e?.message || 'The music source could not be reached.')
+    } finally {
+      setBusy(null)
+    }
   }
   const save = async () => {
     setBusy('save')
-    const r = await api('/api/source', form())
-    if (!r.ok) { setBusy(null); return notify('Could not save the music source', r.error || 'The music source could not be saved.') }
-    setDirty(false); setBrowse(null)
-    await refresh()
-    setBusy(null)
-    notify('Music source saved', <>The music source has been updated. <span className='hl'>{summary(r)}</span> are now available to your devices.</>)
-    if (onSaved) onSaved(r)
+    try {
+      const r = await api('/api/source', form())
+      if (!r.ok) return notify('Could not save the music source', r.error || 'The music source could not be saved.')
+      setDirty(false); setBrowse(null)
+      await refresh()
+      notify('Music source saved', <>The music source has been updated. <span className='hl'>{summary(r)}</span> are now available to your devices.</>)
+      if (onSaved) onSaved(r)
+    } catch (e) {
+      notify('Could not save the music source', e?.message || 'The music source could not be saved.')
+    } finally {
+      setBusy(null)
+    }
   }
   const rescan = async () => {
     setBusy('rescan')
-    const r = await api('/api/source/rescan', {})
-    await refresh()
-    setBusy(null)
-    if (!r.ok) return notify('Rescan failed', r.error || 'The library could not be rescanned.')
-    notify('Rescan complete', <>The library was rescanned and now contains <span className='hl'>{summary(r)}</span>.</>)
+    try {
+      const r = await api('/api/source/rescan', {})
+      await refresh()
+      if (!r.ok) return notify('Rescan failed', r.error || 'The library could not be rescanned.')
+      notify('Rescan complete', <>The library was rescanned and now contains <span className='hl'>{summary(r)}</span>.</>)
+    } catch (e) {
+      notify('Rescan failed', e?.message || 'The library could not be rescanned.')
+    } finally {
+      setBusy(null)
+    }
   }
   const setAutoRescan = async (e) => {
     const min = Number(e.target.value)
@@ -175,9 +190,13 @@ export function SourcePanel ({ state, refresh, toast, embedded = false, onSaved 
     // Keep the path in the loading state so the modal's header does not flicker
     // or resize while the next listing loads.
     setBrowse(b => ({ loading: true, path: start, dirs: (b && b.dirs) || [], parent: b && b.parent }))
-    let r = await api('/api/source/folders?path=' + encodeURIComponent(start))
-    if (r.error) r = await api('/api/source/folders?path=/')
-    setBrowse(r.error ? { error: r.error, path: start } : r)
+    try {
+      let r = await api('/api/source/folders?path=' + encodeURIComponent(start))
+      if (r.error) r = await api('/api/source/folders?path=/')
+      setBrowse(r.error ? { error: r.error, path: start } : r)
+    } catch (e) {
+      setBrowse({ error: e?.message || 'Could not browse folders', path: start })
+    }
   }
 
   const c = cfg[kind] || {}
@@ -235,10 +254,10 @@ export function SourcePanel ({ state, refresh, toast, embedded = false, onSaved 
                 <label>Username</label>
                 <input value={c.username || ''} placeholder='umbrel' onChange={e => set('username', e.target.value)} />
                 <label>Password</label>
-                <input type='password' placeholder={c.hasPassword ? 'Unchanged' : 'Password'} onChange={e => set('password', e.target.value)} />
+                <input type='password' value={c.password || ''} placeholder={c.hasPassword ? 'Unchanged' : 'Password'} onChange={e => set('password', e.target.value)} />
                 {kind === 'subsonic' && <>
                   <label>API key <span className='subtle'>— optional; for servers that use one</span></label>
-                  <input type='password' placeholder={c.hasApiKey ? 'Unchanged' : 'Leave blank to use username and password'} onChange={e => set('apiKey', e.target.value)} />
+                  <input type='password' value={c.apiKey || ''} placeholder={c.hasApiKey ? 'Unchanged' : 'Leave blank to use username and password'} onChange={e => set('apiKey', e.target.value)} />
                 </>}
               </>}
         </div>

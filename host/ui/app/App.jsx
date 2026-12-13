@@ -789,7 +789,7 @@ function PendingCard ({ d, holders = [], currentPerson = null, onConfirm, onKeep
           : many
             ? <button className={renamed ? 'ghost' : ''} disabled={!pick} onClick={() => onConfirm(d, { personId: pick })}>Join</button>
             : <button className={renamed ? 'ghost' : ''} onClick={() => onConfirm(d, { personId: holders[0].id })}>Join {holders[0].label || holders[0].name}</button>}
-        {holders.length > 0 && <button className='ghost' onClick={() => onConfirm(d, { asNew: true })}>New person</button>}
+        {(holders.length > 0 || renamed) && <button className='ghost' onClick={() => onConfirm(d, { asNew: true })}>New person</button>}
         <button className='ghost danger' onClick={() => onRevoke(d)}>Revoke</button>
       </div>
     </div>

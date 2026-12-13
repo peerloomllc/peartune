@@ -45,27 +45,42 @@ export function BooksPanel ({ state, refresh }) {
 
   const test = async () => {
     setBusy('test')
-    const r = await api('/api/books/test', form())
-    setBusy(null)
-    if (!r.ok) return notify('Could not reach Audiobookshelf', r.error || 'The Audiobookshelf server did not answer.')
-    notify('Audiobookshelf works', <>Found <span className='hl'>{books(r.books)}</span> in {r.libraries} book librar{r.libraries === 1 ? 'y' : 'ies'}.</>)
+    try {
+      const r = await api('/api/books/test', form())
+      if (!r.ok) return notify('Could not reach Audiobookshelf', r.error || 'The Audiobookshelf server did not answer.')
+      notify('Audiobookshelf works', <>Found <span className='hl'>{books(r.books)}</span> in {r.libraries} book librar{r.libraries === 1 ? 'y' : 'ies'}.</>)
+    } catch (e) {
+      notify('Could not reach Audiobookshelf', e?.message || 'The Audiobookshelf server did not answer.')
+    } finally {
+      setBusy(null)
+    }
   }
   const save = async () => {
     setBusy('save')
-    const r = await api('/api/books', form())
-    if (!r.ok) { setBusy(null); return notify('Could not add Audiobookshelf', r.error || 'The audiobooks source could not be saved.') }
-    setDirty(false); setApiKey(''); setPassword('')
-    await refresh()
-    setBusy(null)
-    notify('Audiobooks added', <><span className='hl'>{books(r.books)}</span> from Audiobookshelf are now in the library, next to your music.</>)
+    try {
+      const r = await api('/api/books', form())
+      if (!r.ok) return notify('Could not add Audiobookshelf', r.error || 'The audiobooks source could not be saved.')
+      setDirty(false); setApiKey(''); setPassword('')
+      await refresh()
+      notify('Audiobooks added', <><span className='hl'>{books(r.books)}</span> from Audiobookshelf are now in the library, next to your music.</>)
+    } catch (e) {
+      notify('Could not add Audiobookshelf', e?.message || 'The audiobooks source could not be saved.')
+    } finally {
+      setBusy(null)
+    }
   }
   const remove = async () => {
     setBusy('remove')
-    await api('/api/books/remove', {})
-    setDirty(false); setApiKey(''); setPassword(''); setUrl(''); setUsername('')
-    await refresh()
-    setBusy(null)
-    notify('Audiobooks removed', 'Audiobookshelf is no longer part of the library. The music source is unchanged.')
+    try {
+      await api('/api/books/remove', {})
+      setDirty(false); setApiKey(''); setPassword(''); setUrl(''); setUsername('')
+      await refresh()
+      notify('Audiobooks removed', 'Audiobookshelf is no longer part of the library. The music source is unchanged.')
+    } catch (e) {
+      notify('Could not remove Audiobookshelf', e?.message || 'The audiobooks source could not be removed.')
+    } finally {
+      setBusy(null)
+    }
   }
 
   return (

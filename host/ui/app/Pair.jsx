@@ -90,24 +90,29 @@ export function PairFlow ({ toast, onDone, guestOption = true, owner = false }) 
 
   const start = async () => {
     setBusy(true)
-    // Remember who was here BEFORE the window opened. A device key that was not in this set is the
-    // one that just paired through it - which is what lets us say WHICH device, and lets us tell a
-    // successful pair from a window that simply timed out.
-    const before = await api('/api/state').catch(() => null)
-    seenGrants.current = new Map((before?.devices || []).map(d => [d.deviceKey, sig(d)]))
-    // An OWNER window mints scope 'owner' (P2); a guest window carries the chosen duration;
-    // a full window sends nothing. Owner and guest are mutually exclusive host-side.
-    const opts = owner ? { owner: true } : guest ? { expiresMs: durMs } : {}
-    if (canNarrow && hears === 'folders') opts.paths = paths
-    const r = await api('/api/pair/start', opts)
-    if (r.error) { setBusy(false); if (toast) toast('Failed: ' + r.error, true); return }
-    // margin 4 = the spec's full quiet zone (was 1). A too-thin quiet zone hurts scanning, and it
-    // bites hardest in DARK mode: the white QR card is a bright island in a dark page, so the phone
-    // camera meters the dark surroundings and blows out the card, washing out the modules. A proper
-    // quiet zone + a bigger .qr card (below) keep contrast even, so it scans in either theme.
-    const dataUrl = await QRCode.toDataURL(r.link, { width: 256, margin: 4, errorCorrectionLevel: 'M' }).catch(() => null)
-    setQr({ link: r.link, dataUrl, guest: r.guest, owner: r.owner, expiresMs: r.expiresMs })
-    setBusy(false)
+    try {
+      // Remember who was here BEFORE the window opened. A device key that was not in this set is the
+      // one that just paired through it - which is what lets us say WHICH device, and lets us tell a
+      // successful pair from a window that simply timed out.
+      const before = await api('/api/state').catch(() => null)
+      seenGrants.current = new Map((before?.devices || []).map(d => [d.deviceKey, sig(d)]))
+      // An OWNER window mints scope 'owner' (P2); a guest window carries the chosen duration;
+      // a full window sends nothing. Owner and guest are mutually exclusive host-side.
+      const opts = owner ? { owner: true } : guest ? { expiresMs: durMs } : {}
+      if (canNarrow && hears === 'folders') opts.paths = paths
+      const r = await api('/api/pair/start', opts)
+      if (r.error) { if (toast) toast('Failed: ' + r.error, true); return }
+      // margin 4 = the spec's full quiet zone (was 1). A too-thin quiet zone hurts scanning, and it
+      // bites hardest in DARK mode: the white QR card is a bright island in a dark page, so the phone
+      // camera meters the dark surroundings and blows out the card, washing out the modules. A proper
+      // quiet zone + a bigger .qr card (below) keep contrast even, so it scans in either theme.
+      const dataUrl = await QRCode.toDataURL(r.link, { width: 256, margin: 4, errorCorrectionLevel: 'M' }).catch(() => null)
+      setQr({ link: r.link, dataUrl, guest: r.guest, owner: r.owner, expiresMs: r.expiresMs })
+    } catch (e) {
+      if (toast) toast('Failed: ' + (e?.message || 'network error'), true)
+    } finally {
+      setBusy(false)
+    }
   }
   const stop = async () => { await api('/api/pair/stop', {}); setQr(null); if (toast) toast('Pairing window closed.') }
 

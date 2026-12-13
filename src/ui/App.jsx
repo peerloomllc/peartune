@@ -647,7 +647,7 @@ export default function App () {
         setMerged(m => (m ? { ...m, merged: false } : m)); setFilter('_all')
         // Leaving merged mode drops the filter, so the worklet's copy has to drop with it.
         call('setLibraryFilter', { libraryId: '_all' }).catch(() => {})
-        setAlbums([]); setArtists(null); setAlbumsLoaded(false); setStack([]); setResults(null); setQuery(''); setError(null)
+        setAlbums([]); setArtists(null); setGenres(null); setBooks(null); setBookCursor(null); setAlbumsLoaded(false); setStack([]); setResults(null); setQuery(''); setError(null)
         if (liveRef.current?.connected) {
           loadAlbums(0); loadRecent(); loadSource(); loadFavs(); loadContinue(); loadBookCount(); loadPlaylists(true); loadSpeakers()
         }
@@ -918,6 +918,7 @@ export default function App () {
     // (Tim, 2026-07-28). Fire-and-forget: the worst case is one track routed the old way.
     call('setLibraryFilter', { libraryId }).catch(() => {})
     setStack([]); setResults(null); setQuery('')
+    setArtists(null); setGenres(null); setBooks(null); setBookCursor(null)
     if (merged && !merged.merged) {
       call('enterMerged').then(st => { if (st?.libraries) { setMerged(st); reloadBrowse() } }).catch(() => {})
     } else {
@@ -1093,10 +1094,12 @@ export default function App () {
   // app, as it should at the root. A ref, because the 'back' listener registers
   // once and must still see the latest state.
   const navRef = useRef({})
-  navRef.current = { scanning, donate, nudge, ownerTour, reqComposer, ownerPair, confirming, menu, viewing, expanded, stack, tab, host: state.host, obPhase, obOwner, addingLibrary }
+  navRef.current = { scanning, donate, nudge, ownerTour, reqComposer, ownerPair, confirming, menu, viewing, display, addingTo, naming, relayAsk, speakerOpen, speedOpen, bookmarksOpen, chaptersOpen, lyricsOpen, sleepOpen, expanded, stack, tab, host: state.host, obPhase, obOwner, addingLibrary }
 
   const canBack = !!(
-    scanning || donate || nudge || ownerTour || reqComposer || ownerPair || confirming || menu || viewing || expanded ||
+    scanning || donate || nudge || ownerTour || reqComposer || ownerPair || confirming || menu || viewing ||
+    display || addingTo || naming || relayAsk || speakerOpen || speedOpen || bookmarksOpen || chaptersOpen || lyricsOpen || sleepOpen ||
+    expanded ||
     stack.length || tab !== 'library' ||
     // On the onboarding wall there is no stack, but there are cards to walk back
     // through. At the intro there is nothing behind us, so the OS closes the app.
@@ -1115,6 +1118,22 @@ export default function App () {
   useEffect(() => on('back', () => {
     const n = navRef.current
     if (n.viewing) return setViewing(null)
+    if (n.relayAsk) {
+      const { libraryId } = n.relayAsk
+      setRelayAsk(null)
+      call('setRelayAudio', { libraryId, value: 'ask', remember: false }).catch(() => {})
+      return
+    }
+    if (n.confirming) return setConfirming(null)
+    if (n.naming) return setNaming(false)
+    if (n.addingTo) return setAddingTo(null)
+    if (n.display) return setDisplay(false)
+    if (n.speakerOpen) return setSpeakerOpen(false)
+    if (n.speedOpen) return setSpeedOpen(false)
+    if (n.bookmarksOpen) return setBookmarksOpen(false)
+    if (n.chaptersOpen) return setChaptersOpen(false)
+    if (n.lyricsOpen) return setLyricsOpen(false)
+    if (n.sleepOpen) return setSleepOpen(false)
     if (n.menu) return setMenu(null)
     if (n.donate) return setDonate(false)
     // Backing out of the nudge is a "maybe later" - it counts as answered, or it
@@ -1124,7 +1143,6 @@ export default function App () {
     if (n.ownerTour) return finishOwnerTour(false)
     if (n.reqComposer) return setReqComposer(null)
     if (n.ownerPair) return stopOwnerPair()
-    if (n.confirming) return setConfirming(null)
     if (n.scanning) return setScanning(false)
     if (n.expanded) return setExpanded(false)
     // Adding a library over the running app: one card, and behind it the app. Cancel back
@@ -1428,16 +1446,20 @@ export default function App () {
   // Returns whether the page landed. Only the infinite-scroll path reads that (see
   // moreAlbums): a failed page has to fall back to a button, because an observer that
   // has already fired will not fire again on its own.
+  const albumsSeq = useRef(0)
   async function loadAlbums (from, params) {
+    const seq = ++albumsSeq.current
     try {
       // kind 'music' keeps books out of the album grid (proposal 2026-09-13). An older host
       // ignores it, and has no books to keep out.
       const page = await call('albums', { cursor: from, limit: 60, libraryId: filterRef.current, kind: 'music', ...(params ?? sortParams('albums')) })
+      if (seq !== albumsSeq.current) return false
       setAlbums(a => (from ? [...a, ...page.items] : page.items))
       setCursor(page.nextCursor)
       setAlbumsLoaded(true)
       return true
     } catch (e) {
+      if (seq !== albumsSeq.current) return false
       setError(e.message)
       // Loaded means "we have an answer", including a bad one. Leaving it false
       // would spin skeletons forever behind the error.
@@ -1472,6 +1494,9 @@ export default function App () {
       await call('reconnect')
       setAlbums([])
       setArtists(null)
+      setGenres(null)
+      setBooks(null)
+      setBookCursor(null)
       setAlbumsLoaded(false)
       await loadAlbums(0)
       loadSource()
@@ -1492,6 +1517,7 @@ export default function App () {
       setArtists(page.items)
     } catch (e) {
       setError(e.message)
+      setArtists(a => a || [])
     }
   }
 
@@ -1524,6 +1550,7 @@ export default function App () {
       setGenres(page.items)
     } catch (e) {
       setError(e.message)
+      setGenres(g => g || [])
     }
   }
 
@@ -1546,6 +1573,15 @@ export default function App () {
       setBooks(b => b || [])
       return false
     }
+  }
+
+  const moreBooksBusy = useRef(false)
+  async function moreBooks () {
+    if (moreBooksBusy.current || bookCursor == null) return
+    moreBooksBusy.current = true
+    try {
+      await loadBooks(bookCursor)
+    } finally { moreBooksBusy.current = false }
   }
 
   async function showBooks (force) {
@@ -1677,7 +1713,7 @@ export default function App () {
         if (on) set.delete(id); else set.add(id)
         return { ...prev, [kind]: set }
       })
-      setNote(favSupported ? 'Could not update favorite' : 'Favorites need a server update')
+      toast(favSupported ? 'Could not update favorite' : 'Favorites need a server update', true)
     }
   }
 
@@ -1827,8 +1863,17 @@ export default function App () {
   // a revoke, a resolve or a new pair should show promptly, and the lists are small.
   // Every owner load/action acts on the library currently selected in Manage (manageLibRef), so
   // an owner of several manages each in turn. Undefined libraryId = the active one (worklet default).
+  const ownerDevSeq = useRef(0)
   async function loadOwnerDevices (libId = manageLibRef.current) {
-    try { setOwnerDevices((await call('ownerDevices', { libraryId: libId })).devices || []) } catch { setOwnerDevices(d => d || []) }
+    const seq = ++ownerDevSeq.current
+    try {
+      const r = await call('ownerDevices', { libraryId: libId })
+      if (seq !== ownerDevSeq.current || libId !== manageLibRef.current) return
+      setOwnerDevices(r.devices || [])
+    } catch {
+      if (seq !== ownerDevSeq.current || libId !== manageLibRef.current) return
+      setOwnerDevices(d => d || [])
+    }
   }
   // The request queue is the ONE part of Manage that is not per-library: an ask fans out to every
   // library, so the owner's queue aggregates back across every library they own (no libraryId -
@@ -2064,21 +2109,27 @@ export default function App () {
     }
     loadSource() // the operator may have switched the source since we last looked
     if (browse === 'artists') return showArtists(true)
+    if (browse === 'genres') return showGenres(true)
     if (browse === 'books') { loadBookCount(); return showBooks(true) }
     setAlbumsLoaded(false)
     setAlbums([])
     await loadAlbums(0)
   }
 
+  const searchSeq = useRef(0)
   async function runSearch (q) {
+    const seq = ++searchSeq.current
     setQuery(q)
     // BOOKS and GENRES filter what is already loaded, client-side (instant, works offline) - so no
     // server round-trip there (the server search returns no genres anyway). Albums/Artists still
     // search the whole library server-side, music only. The Library render does the filtering off `query`.
     if (!q.trim() || browse === 'books' || browse === 'genres') return setResults(null)
     try {
-      setResults(await call('search', { q, libraryId: filterRef.current, kind: 'music' }))
+      const res = await call('search', { q, libraryId: filterRef.current, kind: 'music' })
+      if (seq !== searchSeq.current) return
+      setResults(res)
     } catch (e) {
+      if (seq !== searchSeq.current) return
       toast(e.message, true)
     }
   }
@@ -2102,6 +2153,9 @@ export default function App () {
       }))
       setAlbums([])
       setArtists(null)
+      setGenres(null)
+      setBooks(null)
+      setBookCursor(null)
       setAlbumsLoaded(false)
       setStack([])
       setTab('library')
@@ -2308,7 +2362,7 @@ export default function App () {
         connected: false
       }
     })
-    setAlbums([]); setArtists(null); setAlbumsLoaded(false); setStack([]); setResults(null); setQuery('')
+    setAlbums([]); setArtists(null); setGenres(null); setBooks(null); setBookCursor(null); setAlbumsLoaded(false); setStack([]); setResults(null); setQuery('')
     try {
       await call('switchHost', { hostKey })
     } catch (e) { setError(e.message) }
@@ -2565,10 +2619,11 @@ export default function App () {
   async function castToggle () {
     const entityId = castingToRef.current
     if (!entityId) return
-    const method = castPausedRef.current ? 'speakerResume' : 'speakerPause'
-    setCastPaused(!castPausedRef.current)
-    const r = await call(method, { entityId })
-    if (!r?.ok) setCastPaused(castPausedRef.current) // put the icon back if it did not take
+    const prev = castPausedRef.current
+    const method = prev ? 'speakerResume' : 'speakerPause'
+    setCastPaused(!prev)
+    const r = await call(method, { entityId }).catch(() => null)
+    if (!r?.ok) setCastPaused(prev) // put the icon back if it did not take
   }
 
   // The player's X: stop PLAYBACK only, and KEEP the queue. The bar hides (play:stopped),
@@ -2973,6 +3028,8 @@ export default function App () {
         onDisableDemo={leaveDemo}
         onSetAlias={saveLibraryAlias}
         onSetRelayAudio={saveRelayAudio}
+        onToggleCellular={(on) => setState(s => ({ ...s, settings: { ...s.settings, downloadCellular: on } }))}
+        onToggleRelay={(on) => setState(s => ({ ...s, settings: { ...s.settings, useRelay: on } }))}
       />
     )
   } else if (tab === 'about') {
@@ -3010,7 +3067,7 @@ export default function App () {
         onRefresh={refresh}
         onMore={moreAlbums}
         moreFailed={moreFailed}
-        onMoreBooks={() => { if (bookCursor != null) loadBooks(bookCursor) }}
+        onMoreBooks={moreBooks}
         onOpenAlbum={(id) => push({ type: 'album', id })}
         onOpenArtist={(a) => push({ type: 'artist', id: a.id, name: a.name })}
         onOpenGenre={(g) => push({ type: 'genre', id: g.id, name: g.name })}
@@ -4125,7 +4182,9 @@ function Library ({
             ? (genres
                 ? (shownGenres.length
                     ? <GenreGrid genres={shownGenres} onOpen={onOpenGenre} onLong={onLong} d={D} />
-                    : <div className='blank'><p className='muted sm'>No genre matches “{query.trim()}”.</p></div>)
+                    : query.trim()
+                      ? <div className='blank'><p className='muted sm'>No genre matches “{query.trim()}”.</p></div>
+                      : <Empty reachable={reachable} onRetry={onReconnect} all={allScope} connecting={connecting} loading={updating} />)
                 : <SkeletonGrid d={D} />)
           : browse === 'artists'
             ? (artists
@@ -5686,11 +5745,18 @@ function PlaylistScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, on
     // ones land - no skeleton flash, which is the trap the Favorites view fell into.
   }, [id, server, refreshKey])
 
+  const plRef = useRef(pl)
+  plRef.current = pl
+  const removeTimers = useRef([])
+  useEffect(() => () => { removeTimers.current.forEach(clearTimeout); removeTimers.current = [] }, [])
+
   const title = pl?.name ?? name ?? 'Playlist'
   const tracks = pl?.tracks || []
 
   const commit = (rawIds, nextTracks) => {
-    setPl(p => ({ ...p, trackIds: rawIds, tracks: nextTracks }))
+    const next = { ...plRef.current, trackIds: rawIds, tracks: nextTracks }
+    plRef.current = next
+    setPl(next)
     onSetTracks(id, rawIds)
   }
 
@@ -5702,12 +5768,17 @@ function PlaylistScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, on
     if (!t || removing.includes(t._k)) return
     haptic('light')
     setRemoving(r => [...r, t._k])
-    setTimeout(() => {
-      const rawIds = pl.trackIds.slice(); rawIds.splice(t._i, 1)
-      const nextTracks = tracks.filter(x => x._k !== t._k).map(x => ({ ...x, _i: x._i > t._i ? x._i - 1 : x._i }))
+    const timer = setTimeout(() => {
+      const cur = plRef.current
+      const curTracks = cur?.tracks || []
+      const hit = curTracks.find(x => x._k === t._k)
+      if (!hit) { setRemoving(r => r.filter(k => k !== t._k)); return }
+      const rawIds = (cur?.trackIds || []).slice(); rawIds.splice(hit._i, 1)
+      const nextTracks = curTracks.filter(x => x._k !== hit._k).map(x => ({ ...x, _i: x._i > hit._i ? x._i - 1 : x._i }))
       commit(rawIds, nextTracks)
-      setRemoving(r => r.filter(k => k !== t._k))
+      setRemoving(r => r.filter(k => k !== hit._k))
     }, REMOVE_MS)
+    removeTimers.current.push(timer)
   }
 
   // Move the resolved track at display index `from` to `to`. The resolved tracks own a
@@ -7030,7 +7101,7 @@ function OwnerPairSheet ({ link, toast, onClose }) {
   )
 }
 
-function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefreshIdentity, onSaveIdentity, onSaveAvatar, onArtRefreshed, onQuality, gainMode, onGainMode, skin, onSkin, showRecent, onShowRecent, onSwitchHost, onRemoveHost, onAddLibrary, onSetAlias, onSetRelayAudio, onDisableDemo }) {
+function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefreshIdentity, onSaveIdentity, onSaveAvatar, onArtRefreshed, onQuality, gainMode, onGainMode, skin, onSkin, showRecent, onShowRecent, onSwitchHost, onRemoveHost, onAddLibrary, onSetAlias, onSetRelayAudio, onDisableDemo, onToggleCellular, onToggleRelay }) {
   const quality = state.settings?.streamQuality || 'auto'
   const [dev, setDev] = useState(null)
   const [usr, setUsr] = useState(null)
@@ -7084,11 +7155,11 @@ function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefre
   const lastFixedQuality = useRef(quality !== 'auto' ? quality : null)
   useEffect(() => { if (quality && quality !== 'auto') lastFixedQuality.current = quality }, [quality])
   const [cellular, setCellular] = useState(state.settings?.downloadCellular ?? false)
-  const toggleCellular = async () => { const on = !cellular; haptic('light'); setCellular(on); try { await call('setDownloadCellular', { on }) } catch {} }
+  const toggleCellular = async () => { const on = !cellular; haptic('light'); setCellular(on); onToggleCellular?.(on); try { await call('setDownloadCellular', { on }) } catch {} }
   // The off-LAN relay privacy toggle. Default ON (the reliability backstop); OFF is
   // pure peer-to-peer, no PeerLoom infrastructure ever touched (proposal 2026-07-23).
   const [useRelay, setUseRelay] = useState(state.settings?.useRelay !== false)
-  const toggleRelay = async () => { const on = !useRelay; haptic('light'); setUseRelay(on); try { await call('setUseRelay', { on }) } catch {} }
+  const toggleRelay = async () => { const on = !useRelay; haptic('light'); setUseRelay(on); onToggleRelay?.(on); try { await call('setUseRelay', { on }) } catch {} }
 
   // null means "not edited yet" - fall back to what the host told us. Using '' as
   // the initial value instead would silently clear a name the moment identity
