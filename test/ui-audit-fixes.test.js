@@ -69,3 +69,11 @@ test('App.jsx castToggle reverts to captured prev state on error', () => {
   assert.match(block, /const prev = castPausedRef\.current/)
   assert.match(block, /if \(!r\?\.ok\) setCastPaused\(prev\)/)
 })
+
+test('QueueScreen declares dragRef before its empty-queue early return', () => {
+  const idx = APP.indexOf('function QueueScreen')
+  const block = APP.slice(idx, idx + 500)
+  const refPos = block.indexOf('const dragRef = useRef(null)')
+  const retPos = block.indexOf('if (!items.length)')
+  assert.ok(refPos >= 0 && retPos >= 0 && refPos < retPos, 'dragRef must run before early return')
+})

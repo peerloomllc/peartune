@@ -3372,6 +3372,8 @@ function usePress (onPress, onLongPress) {
 function QueueScreen ({ items, index, skin, onJump, onMove, onRemove, onClear }) {
   const [editing, setEditing] = useState(false)
   const [drag, setDrag] = useState(null)
+  const dragRef = useRef(null)
+  dragRef.current = drag
   const retro = skin === 'classic'
 
   if (!items.length) {
@@ -3412,8 +3414,6 @@ function QueueScreen ({ items, index, skin, onJump, onMove, onRemove, onClear })
       return { ...d, dy, insertAt }
     })
   }
-  const dragRef = useRef(null)
-  dragRef.current = drag
   const dragEnd = () => {
     const d = dragRef.current
     setDrag(null)
