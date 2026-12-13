@@ -6,7 +6,7 @@
 # selects the right arch layer from the base image's multi-arch manifest; the
 # s9pk packer expects the built tar tagged start9/<id>/main:<version> (see
 # scripts/build-image-tar.sh).
-FROM ghcr.io/peerloomllc/peartune-host:0.2.60@sha256:e000dbf813e427cd0a804265f69dafb43132480abbb9daec481f0f853daac8dc
+FROM ghcr.io/peerloomllc/peartune-host:0.2.61@sha256:e679ea44836bef20a703f3afcd2d7a0cfcc725dad2fe0a6954f26b90e91817dc
 
 # The published image is node:20-bookworm-slim (Debian), which has no init. tini
 # reaps children and propagates signals so `systemctl`/StartOS stop is clean.
