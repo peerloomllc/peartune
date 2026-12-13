@@ -143,6 +143,7 @@ test('stats advertises the full sort set (Jellyfin sorts every field server-side
 
 test('track and album sort map to SortBy/SortOrder; default is unchanged', async () => {
   const a = make()
+  a.userId = 'u1'
   let params = null
   a._call = async (path, p) => { params = p; return { Items: [], TotalRecordCount: 0 } }
 
@@ -163,6 +164,7 @@ test('track and album sort map to SortBy/SortOrder; default is unchanged', async
 
 test('album list requests DateCreated and maps it to addedAt (merged recently-added shelf)', async () => {
   const a = make()
+  a.userId = 'u1'
   let fields = null
   a._call = async (path, p) => {
     fields = p.Fields
@@ -181,6 +183,7 @@ test('album list requests DateCreated and maps it to addedAt (merged recently-ad
 
 test('list({type:"genres"}) maps MusicGenres', async () => {
   const a = make()
+  a.userId = 'u1'
   a._call = async (path) => {
     assert.equal(path, '/MusicGenres')
     return { Items: [{ Id: 'g1', Name: 'Rock', ImageTags: { Primary: 'x' } }, { Id: 'g2', Name: 'Jazz' }] }
@@ -195,6 +198,7 @@ test('list({type:"genres"}) maps MusicGenres', async () => {
 
 test('get({type:"genre"}) returns the genre albums filtered by GenreIds', async () => {
   const a = make()
+  a.userId = 'u1'
   a._call = async (path, params) => {
     if (path === '/MusicGenres') return {} // not used here
     if (path.startsWith('/Users/')) return { Id: 'g1', Name: 'Rock' }

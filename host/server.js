@@ -227,13 +227,16 @@ class PearTuneHost {
   // A library that goes dark because someone mistyped a password is not an acceptable
   // way to find out you mistyped a password.
   async setSource (cfg) {
+    const seq = (this._sourceSeq = (this._sourceSeq || 0) + 1)
     cfg = this.sources.withKeptSecrets(cfg)
     const next = this._build(cfg)
     const tracks = await next.scan() // throws on a bad URL, bad credentials, no folder
+    if (seq !== this._sourceSeq) throw new Error('source change superseded')
 
     // The books source (if any) is already scanned and keeps serving across a music swap.
     this.musicAdapter = next
     this.adapter = composeAdapter(next, this.booksAdapter, { log: this.log })
+    this._coverIdCache?.clear()
     this.sources.save(cfg)
     this.source = this.sources.active()
     this.sourceError = null
@@ -266,6 +269,7 @@ class PearTuneHost {
   // watch their own libraries, so for them this is just a refresh.)
   async rescan () {
     const tracks = await this.adapter.scan()
+    this._coverIdCache?.clear()
     this.sourceError = null
     const st = await this.adapter.stats().catch(() => ({}))
     this.log('host:rescanned', { source: this.adapter.kind, tracks })
@@ -284,12 +288,15 @@ class PearTuneHost {
   }
 
   async setBooks (cfg) {
+    const seq = (this._booksSeq = (this._booksSeq || 0) + 1)
     cfg = this.sources.booksWithKeptSecrets({ kind: 'audiobookshelf', ...cfg })
     if (!cfg.url) throw new Error('an Audiobookshelf address is needed')
     const abs = buildBooksAdapter(cfg, { libraryId: this.libraryId, log: this.log })
     const tracks = await abs.scan()
+    if (seq !== this._booksSeq) throw new Error('books source change superseded')
     this.booksAdapter = abs
     this.adapter = composeAdapter(this.musicAdapter, abs, { log: this.log })
+    this._coverIdCache?.clear()
     this.sources.saveBooks(cfg)
     const st = await abs.stats()
     this.log('host:books-source-changed', { books: st.books, tracks })
@@ -298,8 +305,10 @@ class PearTuneHost {
   }
 
   async removeBooks () {
+    this._booksSeq = (this._booksSeq || 0) + 1
     this.booksAdapter = null
     this.adapter = this.musicAdapter
+    this._coverIdCache?.clear()
     this.sources.removeBooks()
     this.log('host:books-source-removed')
     this.presence.notifyAll('library:changed', { libraryId: this.libraryId, source: this.adapter.kind })
@@ -659,6 +668,9 @@ class PearTuneHost {
     if (this._coverIdCache.has(trackId)) return this._coverIdCache.get(trackId)
     const t = await this.adapter.get({ id: trackId }).catch(() => null)
     const coverId = t?.coverId || null
+    if (this._coverIdCache.size >= 2000) {
+      this._coverIdCache.delete(this._coverIdCache.keys().next().value)
+    }
     this._coverIdCache.set(trackId, coverId)
     return coverId
   }
