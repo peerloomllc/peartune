@@ -358,7 +358,11 @@ class PearTuneClient {
     // host's. Do not hand-roll addMessage here - see the note in that file.
     const built = mediaChannel(mux, {
       id: b4a.from(libraryId),
-      onclose: () => this._failAll(new Error('channel closed')),
+      onclose: () => {
+        this.send = null
+        this.channel = null
+        this._failAll(new Error('channel closed'))
+      },
 
       onres: (m) => {
         heard()
@@ -418,7 +422,11 @@ class PearTuneClient {
 
     // A revoked device's connection is destroyed by the host mid-flight, so
     // every in-flight request has to fail rather than hang forever.
-    conn.once('close', () => this._failAll(new Error('connection closed')))
+    conn.once('close', () => {
+      this.send = null
+      this.channel = null
+      this._failAll(new Error('connection closed'))
+    })
 
     return this
   }
