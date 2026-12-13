@@ -220,7 +220,8 @@ export default function App () {
   const sleepEndOfChapter = useRef(false)
   // Set by next/prev/playIndex so the status listener can tell a user skip from a
   // track ending on its own - only the latter should trip end-of-track sleep.
-  const manualNav = useRef(false)
+  const manualNav = useRef(0)
+  const playSeq = useRef(0)
   // CAST MODE (proposal 2026-08-02). A Home Assistant speaker is the output, so this
   // player is the BRAIN but not the voice: it still owns the queue, the shuffle order,
   // the repeat mode and what "next" means, and every track change still announces itself
@@ -267,9 +268,10 @@ export default function App () {
 
   const call = (method: string, args: any = {}) =>
     new Promise((resolve, reject) => {
+      if (!ipcRef.current) return reject(new Error('worklet not ready'))
       const id = nextId.current++
       pending.current.set(id, { resolve, reject })
-      ipcRef.current?.write(b4a.from(JSON.stringify({ id, method, args }) + '\n'))
+      ipcRef.current.write(b4a.from(JSON.stringify({ id, method, args }) + '\n'))
     })
 
   const toWeb = (name: string, data: any) => {
@@ -441,8 +443,8 @@ export default function App () {
         // next track. Trust its index rather than counting didJustFinish events.
         const i = p.currentQueueIndex ?? indexRef.current
         if (i !== indexRef.current) {
-          const natural = !manualNav.current
-          manualNav.current = false
+          const natural = !(manualNav.current && (Date.now() - manualNav.current) < 2500)
+          manualNav.current = 0
           indexRef.current = i
           // A new item plays its own source from ITS zero - only a seek-swap sets this.
           baseOffsetMs.current = 0
@@ -572,7 +574,7 @@ export default function App () {
         })
         recoverStall.current = rs.starve
         const deadCause = rs.starved ? (rs.reason === 'idle' ? 'idle' : 'starve')
-          : (s.playbackState === 'idle' || s.playbackState === 'error') ? s.playbackState : null
+          : (s.playWhenReady !== false && (s.playbackState === 'idle' || s.playbackState === 'error')) ? s.playbackState : null
         if (deadCause && !seekSwap.current.busy && decideRecover({
           cause: deadCause,
           tries: recoverRef.current.tries,
@@ -586,7 +588,7 @@ export default function App () {
           const resumeAt = posRef.current
           console.log('[recover] cause=' + deadCause + ' at=' + resumeAt + ' try=' + recoverRef.current.tries)
           ;(async () => {
-            const swapped = await seekTo(resumeAt)
+            const swapped = await seekTo(resumeAt, { forcePlay: true })
             console.log('[recover] swapped=' + swapped)
             if (!swapped) recoverRef.current.tries = 99 // direct play: no loop, the old rules stand
           })()
@@ -606,7 +608,14 @@ export default function App () {
           ? s.didJustFinish
           : (s.didJustFinish && indexRef.current >= queueRef.current.length - 1)
         if (playlistEnded) {
+          if (!castMode.current) {
+            const left = leftTrackArgs(resumeSeen.current, true)
+            if (left) { lastResumeArgs.current = left; call('resumeSave', left).catch(() => {}) }
+          }
+          resumeSeen.current = null
+          lastResumeSave.current = 0
           if (switchDrain.current && !sleepEndOfTrack.current) { finishDrain() } else { stop() }
+          return
         }
 
         toWeb('play:status', {
@@ -823,10 +832,9 @@ export default function App () {
   }
 
   async function play ({ queue, index = 0 }: any) {
+    const seq = ++playSeq.current
     switchDrain.current = null // an explicit play cancels a pending switch-drain
     const q = Array.isArray(queue) ? queue : []
-    queueRef.current = q
-    indexRef.current = index
     if (!q.length) return stop({ forget: true }) // an explicit empty play IS a discard
 
     try {
@@ -835,10 +843,21 @@ export default function App () {
       const urls: string[] = []
       for (const t of q) {
         const { url }: any = await call('urlFor', { trackId: t.id })
+        if (seq !== playSeq.current) return
         urls.push(url)
       }
 
+      if (!castMode.current && resumeSeen.current) {
+        const left = leftTrackArgs(resumeSeen.current, false)
+        if (left) { lastResumeArgs.current = left; call('resumeSave', left).catch(() => {}) }
+      }
+      resumeSeen.current = null
+      lastResumeSave.current = 0
+      queueRef.current = q
+      indexRef.current = index
+
       const p = await ensurePlayer(urls, index)
+      if (seq !== playSeq.current) return
       // The UI sends `shuffle` BEFORE `play` (artist -> Shuffle), and setShuffle on a player
       // that does not exist yet is a no-op - so a cold-start shuffle used to play the array
       // IN ORDER from a random index, hit the end a few songs later and stop. Every other
@@ -849,6 +868,7 @@ export default function App () {
       p.play()
       persistQueue(true)
     } catch (e: any) {
+      if (seq !== playSeq.current) return
       // A revoked device lands here: the loopback stream broke because the P2P
       // connection under it was destroyed.
       toWeb('play:error', { error: e?.message ?? String(e) })
@@ -927,6 +947,10 @@ export default function App () {
     px()?.moveQueueItem(f, t)
     const [moved] = q.splice(f, 1)
     q.splice(t, 0, moved)
+    if (urlsRef.current.length === q.length) {
+      const [movedUrl] = urlsRef.current.splice(f, 1)
+      urlsRef.current.splice(t, 0, movedUrl)
+    }
     indexRef.current = reindexAfterMove(indexRef.current, f, t)
     persistQueue(true)
     return { items: queueRef.current, index: indexRef.current }
@@ -947,12 +971,24 @@ export default function App () {
     px()?.removeQueueItem(i)
     const len = q.length
     q.splice(i, 1)
+    if (urlsRef.current.length === len) urlsRef.current.splice(i, 1)
     indexRef.current = reindexAfterRemove(indexRef.current, i, len)
     // Removing the CURRENT track: ExoPlayer slides the next one into this slot, so the
     // index is UNCHANGED and the status listener's index-change check never fires -
     // update the now-playing (mini-player + lock screen) to the new track explicitly.
     // (No seek here, so this is the safe kind of announce - unlike playIndex's.)
-    if (wasCurrent) announce(indexRef.current)
+    if (wasCurrent) {
+      if (!castMode.current && resumeSeen.current) {
+        const left = leftTrackArgs(resumeSeen.current, false)
+        if (left) { lastResumeArgs.current = left; call('resumeSave', left).catch(() => {}) }
+      }
+      resumeSeen.current = null
+      lastResumeSave.current = 0
+      baseOffsetMs.current = 0
+      recoverRef.current.tries = 0
+      recoverStall.current = { pos: -1, at: 0 }
+      announce(indexRef.current)
+    }
     persistQueue(true)
     return { items: queueRef.current, index: indexRef.current }
   }
@@ -968,9 +1004,11 @@ export default function App () {
     if (q.length <= 1) return { items: queueRef.current, index: indexRef.current }
     const keep = q[cur]
     if (!keep) { stop({ forget: true }); return { items: [], index: 0 } }
+    const keepUrl = urlsRef.current[cur]
     for (let i = q.length - 1; i > cur; i--) px()?.removeQueueItem(i)
     for (let i = cur - 1; i >= 0; i--) px()?.removeQueueItem(i)
     queueRef.current = [keep]
+    urlsRef.current = keepUrl ? [keepUrl] : []
     indexRef.current = 0
     persistQueue(true)
     return { items: [keep], index: 0 }
@@ -1208,7 +1246,7 @@ export default function App () {
   // Delegated to ExoPlayer, so the lock-screen buttons and the in-app buttons go
   // down exactly the same path.
   function next () {
-    manualNav.current = true
+    manualNav.current = Date.now()
     px()?.skipToNext()
   }
 
@@ -1216,7 +1254,7 @@ export default function App () {
   // uses: restart the current track unless you are near its start, in which case
   // step back one.
   function prev () {
-    manualNav.current = true
+    manualNav.current = Date.now()
     px()?.skipToPrevious()
   }
 
@@ -1253,16 +1291,21 @@ export default function App () {
   // owns the is-this-a-transcode decision, same as it owns the quality policy; a null
   // url means "seek normally". One swap in flight at a time: a tap that lands mid-swap
   // parks its target and runs after, so a scrub burst coalesces to the last position.
-  async function seekTo (ms: number) {
+  async function seekTo (ms: number, { forcePlay = false }: { forcePlay?: boolean } = {}) {
     const p = player.current
     if (!p) return
     const target = Math.max(0, Math.round(ms))
     if (seekSwap.current.busy) { seekSwap.current.pending = target; return }
     const t = queueRef.current[indexRef.current]
+    const wasPlaying = !!p.playing
     if (t) {
+      const trackId = t.id
       seekSwap.current.busy = true
       try {
-        const r: any = await call('seekUrl', { trackId: t.id, positionMs: target })
+        const r: any = await call('seekUrl', { trackId, positionMs: target })
+        if (player.current !== p || queueRef.current[indexRef.current]?.id !== trackId || castMode.current) {
+          return false
+        }
         if (r?.url) {
           const at = indexRef.current
           const urls = urlsRef.current.slice()
@@ -1272,7 +1315,8 @@ export default function App () {
           baseOffsetMs.current = target
           px()?.setQueueSources(urls.map((uri: string) => ({ uri })))
           px()?.seekToQueueIndex(at)
-          p.play()
+          if (wasPlaying || forcePlay) p.play()
+          else p.pause()
           return true
         }
       } catch {
@@ -1284,6 +1328,9 @@ export default function App () {
         const next = seekSwap.current.pending
         seekSwap.current.pending = null
         if (next !== null && next !== target) seekTo(next)
+      }
+      if (player.current !== p || queueRef.current[indexRef.current]?.id !== trackId || castMode.current) {
+        return false
       }
     }
     baseOffsetMs.current = 0
@@ -1341,10 +1388,15 @@ export default function App () {
   // brings it back paused where it was. Only a deliberate discard passes { forget: true }:
   // unpairing, emptying the queue by hand, or another device taking the session.
   function stop ({ forget = false }: { forget?: boolean } = {}) {
+    playSeq.current++
     switchDrain.current = null // a stop cancels any pending switch-drain
+    castMode.current = false
+    castEntity.current = null
+    castSpeakerPaused.current = false
     clearSleep() // no queue to fall asleep to
     stopPlayer()
     queueRef.current = []
+    urlsRef.current = []
     indexRef.current = 0
     posRef.current = 0
     wasPlaying.current = false
@@ -1359,12 +1411,12 @@ export default function App () {
   // bar (play:stopped) and clear the lock-screen session. The persisted queue is left
   // intact, so it also survives a relaunch.
   function stopKeepQueue () {
+    clearSleep()
     const p = player.current
     if (p) {
       try { p.pause(); p.clearLockScreenControls() } catch {}
       lockScreenActive.current = false
     }
-    posRef.current = 0
     toWeb('play:stopped', {})
   }
 
@@ -1402,15 +1454,17 @@ export default function App () {
     if (!q.length) return { restored: false }
 
     try {
+      const seq = ++playSeq.current
       const index = Math.min(Math.max(0, Number(saved.index) || 0), q.length - 1)
       const urls: string[] = []
       let port: number | null = null
       for (const t of q) {
         const r: any = await call('urlFor', { trackId: t.id })
+        if (seq !== playSeq.current || player.current) return { restored: false }
         urls.push(r.url)
         if (r.port) port = r.port
       }
-      if (player.current) return { restored: false } // a play() raced us while resolving
+      if (player.current || seq !== playSeq.current) return { restored: false } // a play() raced us while resolving
 
       // The persisted art URLs carry the OLD shim port (it changes each launch), so
       // rewrite them to the current one - otherwise the mini-player + lock-screen art
@@ -1426,12 +1480,13 @@ export default function App () {
       repeatRef.current = Number(saved.repeat) || 0
 
       const p = await ensurePlayer(urls, index)
+      if (seq !== playSeq.current) return { restored: false }
       px()?.setShuffle(shuffleRef.current)
       px()?.setRepeatMode(repeatRef.current)
       announce(index) // shows the now-playing (paused) + the lock-screen session
       if (saved.positionMs) p.seekTo(Math.max(0, saved.positionMs / 1000))
+      p.pause() // iOS setQueueSources/seekToQueueIndex auto-play; keep restore paused
       toWeb('play:mode', { shuffle: shuffleRef.current, repeat: repeatRef.current })
-      // Deliberately NO p.play() - it comes up paused.
       return { restored: true, index, queueLength: q.length }
     } catch {
       return { restored: false }
@@ -1443,6 +1498,7 @@ export default function App () {
   // `play` controls whether it comes up playing (a drain finishing) or paused (a switch while
   // idle). Reuses the live player via ensurePlayer, so the swap is in-place.
   async function loadQueueOnPlayer (saved: any, play: boolean) {
+    const seq = ++playSeq.current
     const q = Array.isArray(saved?.items) ? saved.items : []
     if (!q.length) return { ok: false }
     try {
@@ -1451,6 +1507,7 @@ export default function App () {
       let port: number | null = null
       for (const t of q) {
         const r: any = await call('urlFor', { trackId: t.id })
+        if (seq !== playSeq.current) return { ok: false }
         urls.push(r.url)
         if (r.port) port = r.port
       }
@@ -1463,12 +1520,14 @@ export default function App () {
       shuffleRef.current = !!saved.shuffle
       repeatRef.current = Number(saved.repeat) || 0
       const p = await ensurePlayer(urls, index)
+      if (seq !== playSeq.current) return { ok: false }
       px()?.setShuffle(shuffleRef.current)
       px()?.setRepeatMode(repeatRef.current)
       announce(index)
       if (saved.positionMs) p.seekTo(Math.max(0, saved.positionMs / 1000))
       toWeb('play:mode', { shuffle: shuffleRef.current, repeat: repeatRef.current })
       if (play) p.play()
+      else p.pause()
       persistQueue(true)
       return { ok: true }
     } catch {
@@ -1539,6 +1598,7 @@ export default function App () {
   // device's shim port) - but it PLAYS, REPLACES any current playback, and seeks to the handed
   // position. The worklet already claimed the token (sessionTakeover); this just plays it.
   async function playSession (snap: any) {
+    const seq = ++playSeq.current
     switchDrain.current = null // adopting another device's session cancels a pending switch-drain
     const q = Array.isArray(snap?.items) ? snap.items : []
     if (!q.length) return { ok: false }
@@ -1546,7 +1606,12 @@ export default function App () {
       const index = Math.min(Math.max(0, Number(snap.index) || 0), q.length - 1)
       const urls: string[] = []
       let port: number | null = null
-      for (const t of q) { const r: any = await call('urlFor', { trackId: t.id }); urls.push(r.url); if (r.port) port = r.port }
+      for (const t of q) {
+        const r: any = await call('urlFor', { trackId: t.id })
+        if (seq !== playSeq.current) return { ok: false }
+        urls.push(r.url)
+        if (r.port) port = r.port
+      }
       if (port) {
         const fix = (u: any) => (typeof u === 'string' ? u.replace(/(127\.0\.0\.1:)\d+/, `$1${port}`) : u)
         for (const t of q) { t.art = fix(t.art); t.artFull = fix(t.artFull) }
@@ -1556,6 +1621,7 @@ export default function App () {
       shuffleRef.current = !!snap.shuffle
       repeatRef.current = Number(snap.repeat) || 0
       const p = await ensurePlayer(urls, index)
+      if (seq !== playSeq.current) return { ok: false }
       px()?.setShuffle(shuffleRef.current)
       px()?.setRepeatMode(repeatRef.current)
       announce(index)
@@ -1609,7 +1675,7 @@ export default function App () {
       // (found on the first signed iOS build, 2026-07-28). The shell is the only side that knows,
       // and it knows at boot, so it says so at boot.
       await worklet.start('/app.bundle', b4a.from(src, 'base64'), [dataDir, Platform.OS])
-      if (cancelled) return
+      if (cancelled) { worklet.terminate?.(); return }
 
       workletRef.current = worklet
       const ipc = worklet.IPC
@@ -1656,7 +1722,7 @@ export default function App () {
             // UI's: the speaker has no queue of its own, and the renderer that used to do
             // this is asleep whenever the screen is. next() moves ExoPlayer, whose index
             // change sends the new track to the speaker just above.
-            else if (msg.event === 'speaker:ended') { if (castMode.current) next() }
+            else if (msg.event === 'speaker:ended') { if (castMode.current) px()?.skipToNext() }
             else if (msg.event === 'host:connected') dropped.current = false
             else if (msg.event === 'play:rehost') {
               // MID-SONG FAILOVER, the half the shim cannot do (proposal 2026-07-27). The library
@@ -1839,11 +1905,14 @@ export default function App () {
 
     return () => {
       cancelled = true
+      clearSleep()
       back.remove()
       appearance.remove()
       appState.remove()
       netSub.current?.remove()
       stopPlayer()
+      for (const [, p] of pending.current) p.reject(new Error('unmounted'))
+      pending.current.clear()
       workletRef.current?.terminate?.()
     }
   }, [])
@@ -1907,8 +1976,9 @@ export default function App () {
         const i = Number(msg.args?.index) || 0
         const p = px()
         if (!p) return
-        manualNav.current = true
+        if (i !== indexRef.current) manualNav.current = Date.now()
         p.seekToQueueIndex(i)
+        if (i === indexRef.current && !lockScreenActive.current) announce(i)
         // While casting, every slot is one second of silence, so playing would race the
         // whole queue in under a minute and fire a cast per second. The seek alone is what
         // is wanted: it announces the track, and the UI sends THAT to the speaker.
