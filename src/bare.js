@@ -488,7 +488,6 @@ function useLibrary (libraryId) {
   // one host's state); never fold root files into the _merged context - nor into the demo library,
   // which is not a host either and would swallow a real one's un-migrated state.
   if (libraryId !== MERGED_ID && libraryId !== demo.DEMO_LIBRARY_ID) migrateLegacyState()
-  outbox = loadOutbox()
 }
 
 // One-time upgrade from the pre-multi-host flat layout: the six per-host state files used to
@@ -551,6 +550,7 @@ function purgeLibrary (libraryId) {
   for (const n of ['queue.json', 'favorites.json', 'playlists.json', 'outbox.json', 'lease.json', 'pins.json']) {
     try { fs.unlinkSync(path.join(dir, n)) } catch {}
   }
+  outboxes.delete(libraryId)
   try { fs.rmdirSync(dir) } catch {}
 }
 
@@ -645,8 +645,9 @@ function savePlaylistCache (items) {
 // here we just persist it and drive the client.
 // Loaded per-active-library by useLibrary() - an unsent write targets a SPECIFIC host, so
 // it must not leak across a switch. Empty until a library is adopted.
-let outbox = []
-let flushing = false
+// Per-library outboxes in memory, backed by lib/<libraryId>/outbox.json.
+const outboxes = new Map()
+const flushingLibs = new Set()
 
 // The audio cache singleton. Its cap comes from settings (a Storage choice); the shim
 // writes tracks through it and serves them back, and a revoke purges it.
@@ -668,95 +669,64 @@ try {
   if (swept) console.warn('[worklet] art:legacy-swept', swept)
 } catch {}
 
-function loadOutbox () {
-  try {
-    const o = JSON.parse(fs.readFileSync(outboxFile(), 'utf8'))
-    return Array.isArray(o) ? o : []
-  } catch {
-    return []
-  }
-}
-
-function saveOutbox () {
-  fs.mkdirSync(libDir(), { recursive: true })
-  fs.writeFileSync(outboxFile(), JSON.stringify(outbox))
-}
-
-function enqueue (method, params) {
-  outbox = coalesce(outbox, { method, params })
-  saveOutbox()
-  log('outbox:queued', { method, depth: outbox.length })
-}
-
-// Replay the queue head-first. Stop at the first failure (still offline / a transient
-// error) and leave the rest for next time - order is preserved and each write is
-// idempotent on the host (LWW for fav/resume, a monotonic bump for counts), so a partial
-// flush is safe.
-async function flushOutbox () {
-  const c = defaultClient()
-  if (flushing || !outbox.length || !c) return
-  flushing = true
-  try {
-    while (outbox.length) {
-      const entry = outbox[0]
-      const call = clientCall(c, entry)
-      if (!call) { outbox = outbox.slice(1); saveOutbox(); continue } // unknown method: drop it
-      try {
-        await call()
-      } catch {
-        break // still cannot reach the host; keep this and everything after it
-      }
-      outbox = outbox.slice(1)
-      saveOutbox()
-    }
-    if (!outbox.length) log('outbox:drained')
-  } finally {
-    flushing = false
-  }
-}
-
-// Per-host outboxes for MERGED mode: a state write (favorite/resume/count) to an OWNING host that's
-// offline queues to THAT host's own outbox (lib/<libraryId>/outbox.json) and flushes when that host
-// (re)connects. Distinct from the single-active `outbox` var above (single-host mode); here writes fan
-// out across hosts, so each host keeps its own queue.
 const outboxFileFor = (libraryId) => path.join(LIB_ROOT, libraryId, 'outbox.json')
 function loadOutboxFor (libraryId) {
   try { const o = JSON.parse(fs.readFileSync(outboxFileFor(libraryId), 'utf8')); return Array.isArray(o) ? o : [] } catch { return [] }
 }
-function enqueueFor (libraryId, method, params) {
-  if (!libraryId) return
-  const next = coalesce(loadOutboxFor(libraryId), { method, params })
+function getOutboxFor (libraryId) {
+  if (!outboxes.has(libraryId)) outboxes.set(libraryId, loadOutboxFor(libraryId))
+  return outboxes.get(libraryId)
+}
+function saveOutboxFor (libraryId, q) {
   try {
     fs.mkdirSync(path.join(LIB_ROOT, libraryId), { recursive: true })
-    fs.writeFileSync(outboxFileFor(libraryId), JSON.stringify(next))
+    fs.writeFileSync(outboxFileFor(libraryId), JSON.stringify(q))
   } catch {}
+}
+function enqueueFor (libraryId, method, params) {
+  if (!libraryId) return
+  const next = coalesce(getOutboxFor(libraryId), { method, params })
+  outboxes.set(libraryId, next)
+  saveOutboxFor(libraryId, next)
   log('outbox:queued', { lib: String(libraryId).slice(0, 8), method, depth: next.length })
 }
-const flushingLibs = new Set()
+function enqueue (method, params) {
+  if (defaultLibraryId) enqueueFor(defaultLibraryId, method, params)
+}
 async function flushOutboxFor (libraryId, c) {
   if (!c || !libraryId || flushingLibs.has(libraryId)) return
-  let q = loadOutboxFor(libraryId)
-  if (!q.length) return // nothing queued for this host - don't churn on every connect
+  if (!getOutboxFor(libraryId).length) return
   flushingLibs.add(libraryId)
   try {
-    while (q.length) {
-      const call = clientCall(c, q[0])
-      if (!call) { q = q.slice(1) } // unknown method: drop it
-      else {
+    while (getOutboxFor(libraryId).length) {
+      const entry = getOutboxFor(libraryId)[0]
+      const call = clientCall(c, entry)
+      if (call) {
         try { await call() } catch { break } // still can't reach the host; keep this + the rest
-        q = q.slice(1)
       }
-      try { fs.writeFileSync(outboxFileFor(libraryId), JSON.stringify(q)) } catch {}
+      // Remove the exact entry we sent so any concurrent enqueueFor (append or coalesce)
+      // that arrived while call() was awaiting is preserved.
+      const cur = getOutboxFor(libraryId)
+      const idx = cur.indexOf(entry)
+      if (idx >= 0) {
+        cur.splice(idx, 1)
+        saveOutboxFor(libraryId, cur)
+      }
     }
-    if (!q.length) log('outbox:drained', { lib: String(libraryId).slice(0, 8) })
+    if (!getOutboxFor(libraryId).length) log('outbox:drained', { lib: String(libraryId).slice(0, 8) })
   } finally {
     flushingLibs.delete(libraryId)
   }
 }
+async function flushOutbox () {
+  if (!defaultLibraryId) return
+  return flushOutboxFor(defaultLibraryId, defaultClient())
+}
 
 // --- the offline lease (phase 5B) -------------------------------------------
-function loadLastAuth () {
-  try { return Number(JSON.parse(fs.readFileSync(leaseFile(), 'utf8')).lastAuth) || 0 } catch { return 0 }
+function loadLastAuth (libraryId) {
+  const file = libraryId ? path.join(LIB_ROOT, libraryId, 'lease.json') : leaseFile()
+  try { return Number(JSON.parse(fs.readFileSync(file, 'utf8')).lastAuth) || 0 } catch { return 0 }
 }
 // Stamp a specific library's lease. Merged mode connects several hosts at once, each renewing
 // its OWN lease, so this takes a libraryId rather than assuming the single active one.
@@ -771,8 +741,8 @@ function stampAuth () { stampAuthFor(defaultLibraryId) }
 // Cached audio plays only while the last successful authorization is inside the grace
 // window. This is what makes a revoked device eventually lose its downloads without ever
 // deleting a legitimate user's on a server hiccup.
-function leaseValid () {
-  const la = loadLastAuth()
+function leaseValid (libraryId) {
+  const la = loadLastAuth(libraryId)
   return la > 0 && (Date.now() - la) < LEASE_GRACE_MS
 }
 
@@ -869,7 +839,7 @@ function purgeAllLibraries (libraryIds) {
   try { audioCache.clear() } catch {}
   try { artStore.clear() } catch {}
   for (const id of libraryIds) purgeLibrary(id)
-  outbox = []
+  outboxes.clear()
   log('local:purged')
 }
 
@@ -1155,7 +1125,7 @@ let entityLib = new Map() // any album/artist/genre id (primary or a copy) -> it
 // "active client" any more, only a default library (see defaultLibraryId).
 function clientFor (libraryId) {
   const e = links.get(libraryId)
-  return e && e.client && e.client.conn && !e.client.conn.destroyed ? e.client : null
+  return e && e.client && e.client.send && e.client.conn && !e.client.conn.destroyed ? e.client : null
 }
 
 // Ensure ONE library is connected; returns its client. Identical for every library - join its
@@ -1405,7 +1375,6 @@ async function attach (host, conn) {
         libraryName: labelFor(host.libraryId, host.libraryName), libraryId: host.libraryId, shimPort, artBase: shim.artBase()
       })
     }
-    flushOutbox().catch(() => {}) // drain favorites/resume/counts queued while offline
   }
 
   if (mergedMode()) {
@@ -2179,63 +2148,74 @@ function enrichCopies (t) {
 // http://127.0.0.1:<port>/t/<id> URLs, and a fresh port would strand a paused queue.
 // Its client is REPLACEABLE (null until the first connect); the cache-hit path never
 // touches it, and the live path calls ensure() first, which connects and sets it.
+let shimPromise = null
 async function ensureShim () {
-  if (shim) return shimPort
-  shim = createAudioShim({
-    log,
-    // The DEFAULT library's client, resolved per request and revived if it is down. Replaces the
-    // held client + setClient() pair (P3): nothing to keep in step, so nothing to get stale.
-    defaultClient: async () => {
-      await ensureConnected()
-      return defaultLibraryId ? clientFor(defaultLibraryId) : null
-    },
-    // Read fresh each request so a Settings change (or a wifi->cellular flip) applies
-    // to the next track without rebuilding the shim.
-    quality: (trackId, suffix) => streamParams(loadSettings(), networkType, suffix, PLATFORM),
-    cache: audioCache,
-    artStore,
-    // The lease gate: a cached track is only served from disk while authorization is
-    // fresh. Expired (a revoked or long-offline device) falls through to the live path.
-    leaseOk: leaseValid,
-    // The relay-consent gate (proposal 2026-07-29). AUDIO ONLY - the shim does not call
-    // this for art. Owns the prompt and its debouncing, because the shim is the wrong
-    // place to know about IPC.
-    audioGate: relayAudioGate,
-    // ...unless the id has no host to be authorized BY. Only the demo library is hostless, and a
-    // real library's ids are never in demoIds, so every existing path is untouched.
-    hostless: isDemoId,
-    // Merged-mode streaming routing (step 2, slice 4). hostClient returns the connected client
-    // for a URL that names its owning host; libForTrack/libForCover resolve a bare id to its host
-    // for a URL that doesn't (the UI's own artBase covers). All three are inert in single-host mode
-    // (no libraryId in the URL, resolvers return null), so that path is unchanged.
-    hostClient: ensureHostById,
-    libForTrack,
-    libForCover,
-    // Which library a browse-fetched cover belongs to, so the art store can tag it and a later
-    // removeHost can reclaim it (proposal 2026-07-29-persist-album-art). In merged mode
-    // libForCover knows; in single-host mode the URL names no library and the default one is
-    // the answer. Returns null rather than guessing when neither can say, and an untagged row
-    // is simply never claimed by a per-library purge.
-    artLibrary: (coverId) => libForCover(coverId) || defaultLibraryId || null,
-    // Mid-song failover: which copy to continue from, and - when the copies are not byte-identical
-    // and a splice is impossible - a nudge to the shell to re-open the track on the other library
-    // at the same TIMESTAMP. The shim cannot restart a player; only the shell can.
-    altCopy: altCopyFor,
-    onRehost: ({ trackId, from, to, bytesServed, size }) => {
-      log('play:rehost', { track: String(trackId).slice(0, 8), to: String(to.libraryId).slice(0, 8) })
-      emit('play:rehost', {
-        trackId,
-        fromLibraryId: from || null,
-        libraryId: to.libraryId,
-        id: to.id,
-        // How far the old copy had been served, so the shell can seek proportionally when the new
-        // copy is a different encode (different byte length, same music).
-        fraction: size ? Math.max(0, Math.min(1, bytesServed / size)) : null
-      })
-    }
-  })
-  shimPort = await shim.listen()
-  return shimPort
+  if (shim && shimPort) return shimPort
+  if (shimPromise) return shimPromise
+  shimPromise = (async () => {
+    const next = createAudioShim({
+      log,
+      // The DEFAULT library's client, resolved per request and revived if it is down. Replaces the
+      // held client + setClient() pair (P3): nothing to keep in step, so nothing to get stale.
+      defaultClient: async () => {
+        await ensureConnected()
+        return defaultLibraryId ? clientFor(defaultLibraryId) : null
+      },
+      // Read fresh each request so a Settings change (or a wifi->cellular flip) applies
+      // to the next track without rebuilding the shim.
+      quality: (trackId, suffix) => streamParams(loadSettings(), networkType, suffix, PLATFORM),
+      cache: audioCache,
+      artStore,
+      // The lease gate: a cached track is only served from disk while authorization is
+      // fresh. Expired (a revoked or long-offline device) falls through to the live path.
+      leaseOk: leaseValid,
+      // The relay-consent gate (proposal 2026-07-29). AUDIO ONLY - the shim does not call
+      // this for art. Owns the prompt and its debouncing, because the shim is the wrong
+      // place to know about IPC.
+      audioGate: relayAudioGate,
+      // ...unless the id has no host to be authorized BY. Only the demo library is hostless, and a
+      // real library's ids are never in demoIds, so every existing path is untouched.
+      hostless: isDemoId,
+      // Merged-mode streaming routing (step 2, slice 4). hostClient returns the connected client
+      // for a URL that names its owning host; libForTrack/libForCover resolve a bare id to its host
+      // for a URL that doesn't (the UI's own artBase covers). All three are inert in single-host mode
+      // (no libraryId in the URL, resolvers return null), so that path is unchanged.
+      hostClient: ensureHostById,
+      libForTrack,
+      libForCover,
+      // Which library a browse-fetched cover belongs to, so the art store can tag it and a later
+      // removeHost can reclaim it (proposal 2026-07-29-persist-album-art). In merged mode
+      // libForCover knows; in single-host mode the URL names no library and the default one is
+      // the answer. Returns null rather than guessing when neither can say, and an untagged row
+      // is simply never claimed by a per-library purge.
+      artLibrary: (coverId) => libForCover(coverId) || defaultLibraryId || null,
+      // Mid-song failover: which copy to continue from, and - when the copies are not byte-identical
+      // and a splice is impossible - a nudge to the shell to re-open the track on the other library
+      // at the same TIMESTAMP. The shim cannot restart a player; only the shell can.
+      altCopy: altCopyFor,
+      onRehost: ({ trackId, from, to, bytesServed, size }) => {
+        log('play:rehost', { track: String(trackId).slice(0, 8), to: String(to.libraryId).slice(0, 8) })
+        emit('play:rehost', {
+          trackId,
+          fromLibraryId: from || null,
+          libraryId: to.libraryId,
+          id: to.id,
+          // How far the old copy had been served, so the shell can seek proportionally when the new
+          // copy is a different encode (different byte length, same music).
+          fraction: size ? Math.max(0, Math.min(1, bytesServed / size)) : null
+        })
+      }
+    })
+    const port = await next.listen()
+    shim = next
+    shimPort = port
+    return port
+  })()
+  try {
+    return await shimPromise
+  } finally {
+    shimPromise = null
+  }
 }
 
 // The ONE Hyperswarm, riding the shared warm dht node (proposal 2026-07-22 phase 2).
@@ -4408,17 +4388,22 @@ const methods = {
           // removing ONE library reclaim its bytes while the others stay downloaded.
           // A transcode has no known size, so the sink records what arrives and the
           // byte-floor below stands in for the short-read guard the size gave us.
-          const sink = audioCache.createSink(t.id, { mime, size: tc ? null : t.size, library: defaultLibraryId || null })
+          const sink = audioCache.createSink(t.id, { mime, size: tc ? null : t.size, library: defaultLibraryId || null, pinned: true })
           let got = 0
-          await mustClient().streamTo(
-            tc ? { trackId: t.id, format: tc.format, bitrate: tc.bitrate } : { trackId: t.id },
-            (chunk) => { got += chunk.length; sink.write(chunk) }
-          )
-          if (tc && got < minTranscodeBytes(tc.bitrate, t.durationMs)) {
+          try {
+            await mustClient().streamTo(
+              tc ? { trackId: t.id, format: tc.format, bitrate: tc.bitrate } : { trackId: t.id },
+              (chunk) => { got += chunk.length; sink.write(chunk) }
+            )
+            if (tc && got < minTranscodeBytes(tc.bitrate, t.durationMs)) {
+              sink.abort()
+              throw new Error('short transcode download')
+            }
+            if (!await sink.commit()) throw new Error('incomplete download')
+          } catch (err) {
             sink.abort()
-            throw new Error('short transcode download')
+            throw err
           }
-          if (!await sink.commit()) throw new Error('incomplete download')
         }
         audioCache.setPinned(t.id, true)
       } catch (e) {
@@ -4467,6 +4452,7 @@ const methods = {
         const neededElsewhere = Object.values(pins).some(o => (o.tracks || []).some(t => t.id === tid))
         if (!neededElsewhere) audioCache.remove(tid)
       }
+      audioCache.save()
       // Free this album's covers too, unless another pinned album still shows them.
       const covers = new Set()
       if (p.coverId) covers.add(p.coverId)
@@ -4715,8 +4701,13 @@ const methods = {
     }
     shim = null
     shimPort = null
+    shimPromise = null
 
     await closeAllLinks() // every library's link, closed and left - this is the full reset
+    _mergedMode = false
+    purgeMerged()
+    revokedLibs.clear()
+    try { fs.unlinkSync(REVOKED_FILE) } catch {}
     mergedIndex = null // drop the blended index and its cache-in-memory
     mergedConnected = new Set()
     mergedFresh = new Set()
@@ -4736,14 +4727,14 @@ const methods = {
 
 // --- IPC loop ---------------------------------------------------------------
 
-let buf = ''
-BareKit.IPC.on('data', async (data) => {
-  buf += b4a.toString(data)
-  const lines = buf.split('\n')
-  buf = lines.pop()
-
-  for (const line of lines) {
-    if (!line.trim()) continue
+let rawBuf = b4a.alloc(0)
+BareKit.IPC.on('data', (data) => {
+  rawBuf = rawBuf.length ? b4a.concat([rawBuf, data]) : data
+  let nl
+  while ((nl = rawBuf.indexOf(0x0a)) !== -1) {
+    const line = b4a.toString(rawBuf.subarray(0, nl), 'utf8').trim()
+    rawBuf = rawBuf.subarray(nl + 1)
+    if (!line) continue
     let msg
     try {
       msg = JSON.parse(line)
@@ -4757,13 +4748,15 @@ BareKit.IPC.on('data', async (data) => {
       continue
     }
 
-    try {
-      const result = await fn(msg.args || {})
-      send({ id: msg.id, result })
-    } catch (e) {
-      log('method:failed', { method: msg.method, err: e.message })
-      send({ id: msg.id, error: e.message })
-    }
+    ;(async () => {
+      try {
+        const result = await fn(msg.args || {})
+        send({ id: msg.id, result })
+      } catch (e) {
+        log('method:failed', { method: msg.method, err: e.message })
+        send({ id: msg.id, error: e.message })
+      }
+    })()
   }
 })
 

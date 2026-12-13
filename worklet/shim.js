@@ -251,7 +251,9 @@ function createAudioShim ({ log = () => {}, defaultClient = async () => null, qu
       // HOSTLESS ids skip the lease. The demo library (proposal 2026-07-28-app-review-demo) is
       // installed as pinned cache entries with no host behind them, so no lease of theirs could
       // ever be fresh, and gating them on one would black out the bundled music after 14 days.
-      if (cache && cache.has(trackId) && (hostless(trackId) || leaseOk())) {
+      const cachedEntry = cache && cache.has(trackId) ? cache.get(trackId) : null
+      const leaseLib = cachedEntry?.library || trackLib || (libForTrack ? libForTrack(trackId) : null)
+      if (cachedEntry && (hostless(trackId) || leaseOk(leaseLib))) {
         return serveFromCache(trackId, req, res)
       }
 
@@ -304,12 +306,26 @@ function createAudioShim ({ log = () => {}, defaultClient = async () => null, qu
           'content-type': MIME[tc.format] || 'audio/mpeg',
           'accept-ranges': 'none'
         })
-        await conn.streamTo(
-          { trackId, format: tc.format, bitrate: tc.bitrate, ...(parsed.timeOffsetMs ? { timeOffsetMs: parsed.timeOffsetMs } : {}) },
-          (chunk) => res.write(chunk)
-        )
-        res.end()
-        log('shim:transcoded', { track: trackId.slice(0, 8), format: tc.format, bitrate: tc.bitrate, ...(parsed.timeOffsetMs ? { t: parsed.timeOffsetMs } : {}) })
+        let dead = false
+        let inFlight = null
+        const hangup = () => {
+          if (dead) return
+          dead = true
+          inFlight?.cancel?.()
+        }
+        res.on('close', hangup)
+        res.on('error', hangup)
+        try {
+          inFlight = conn.streamTo(
+            { trackId, format: tc.format, bitrate: tc.bitrate, ...(parsed.timeOffsetMs ? { timeOffsetMs: parsed.timeOffsetMs } : {}) },
+            (chunk) => { if (!dead) res.write(chunk) }
+          )
+          await inFlight
+          if (!dead) res.end()
+          log('shim:transcoded', { track: trackId.slice(0, 8), format: tc.format, bitrate: tc.bitrate, ...(parsed.timeOffsetMs ? { t: parsed.timeOffsetMs } : {}) })
+        } catch (e) {
+          if (!dead) throw e
+        }
         return
       }
 
@@ -622,6 +638,9 @@ function createAudioShim ({ log = () => {}, defaultClient = async () => null, qu
     cache.touch(trackId)
 
     const rs = cache.readStream(trackId, start, end)
+    const stop = () => { try { rs.destroy() } catch {} }
+    res.on('close', stop)
+    res.on('error', stop)
     rs.on('data', (c) => { if (res.write(c) === false) { rs.pause(); res.once('drain', () => rs.resume()) } })
     rs.on('end', () => { res.end(); log('cache:hit', { track: trackId.slice(0, 8), start, length }) })
     rs.on('error', (err) => {

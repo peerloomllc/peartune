@@ -38,6 +38,7 @@ class AudioCache {
   constructor ({ dir, cap = 0, log = () => {} }) {
     this.dir = dir
     this.indexPath = path.join(dir, 'index.json')
+    this._sinkSeq = 0
     this.cap = cap
     this.log = log
     this.index = this._load()
@@ -96,10 +97,18 @@ class AudioCache {
   // small cache cap did to the demo tracks.
   createSink (id, { mime, size, library = null, pinned = false }) {
     fs.mkdirSync(this.dir, { recursive: true })
-    const tmp = this._file(id) + '.part'
+    const tmp = `${this._file(id)}.part.${++this._sinkSeq}`
     const ws = fs.createWriteStream(tmp)
     let bytes = 0
     let dead = false
+    let settled = false
+    let resolveCommit = null
+    const finishDead = () => {
+      dead = true
+      try { fs.unlinkSync(tmp) } catch {}
+      if (resolveCommit && !settled) { settled = true; resolveCommit(false) }
+    }
+    ws.on('error', finishDead)
     return {
       write: (chunk) => { if (!dead) { bytes += chunk.length; ws.write(chunk) } },
       // The underlying file stream, so the shim can wait for flash to catch up before
@@ -109,22 +118,28 @@ class AudioCache {
       // Returns true if a complete file was committed.
       commit: () => new Promise((resolve) => {
         if (dead) return resolve(false)
+        resolveCommit = resolve
         ws.end(() => {
+          if (settled) return
+          settled = true
           // Guard against a short read being stored as if whole.
-          if (size && bytes < size) { try { fs.unlinkSync(tmp) } catch {}; return resolve(false) }
+          if (dead || (size && bytes < size)) { try { fs.unlinkSync(tmp) } catch {}; return resolve(false) }
           try {
             fs.renameSync(tmp, this._file(id))
             this.index[id] = { size: size || bytes, mime: mime || null, lastPlayed: Date.now(), pinned: !!pinned, library: library || null }
             this._save()
             this._evict()
             resolve(true)
-          } catch { resolve(false) }
+          } catch {
+            try { fs.unlinkSync(tmp) } catch {}
+            resolve(false)
+          }
         })
       }),
       abort: () => {
         dead = true
         try { ws.destroy() } catch {}
-        try { fs.unlinkSync(tmp) } catch {}
+        finishDead()
       }
     }
   }
