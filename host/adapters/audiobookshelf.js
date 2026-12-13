@@ -24,6 +24,17 @@ const { TRACK_CMP, ALBUM_CMP, ARTIST_CMP, GENRE_CMP, FULL_SORTS, sortRows } = re
 
 const PAGE = 200 // items per list call
 const DETAIL_CONCURRENCY = 4 // book detail calls at once, so a scan does not flood a Pi
+const FETCH_TIMEOUT_MS = 15000
+
+async function fetchConnect (url, init = {}, ms = FETCH_TIMEOUT_MS) {
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), ms)
+  try {
+    return await fetch(url, { ...init, signal: ctl.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 const clean = (s) => {
   if (s == null) return null
@@ -91,7 +102,8 @@ class AudiobookshelfAdapter {
       const res = await fetch(`${this.base}/login`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-return-tokens': 'true' },
-        body: JSON.stringify({ username: this.username, password: this.password || '' })
+        body: JSON.stringify({ username: this.username, password: this.password || '' }),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
       })
       if (res.status === 401) throw new Error('audiobookshelf: wrong username or password')
       if (!res.ok) throw new Error(`audiobookshelf: login failed (HTTP ${res.status})`)
@@ -120,7 +132,10 @@ class AudiobookshelfAdapter {
   // fetch with auth, and one re-login on 401 when we log in with a password.
   async _fetch (route, params, init = {}) {
     await this._auth()
-    const go = () => fetch(this._url(route, params), { ...init, headers: this._headers(init.headers) })
+    const go = () => {
+      const opts = { ...init, headers: this._headers(init.headers) }
+      return opts.signal ? fetch(this._url(route, params), opts) : fetchConnect(this._url(route, params), opts)
+    }
     let res = await go()
     if (res.status === 401 && this.username) {
       this.token = null
@@ -132,7 +147,10 @@ class AudiobookshelfAdapter {
   }
 
   async _json (route, params) {
-    const res = await this._fetch(route, params, { headers: { accept: 'application/json' } })
+    const res = await this._fetch(route, params, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    })
     if (!res.ok) throw new Error(`audiobookshelf ${route}: HTTP ${res.status}`)
     return res.json()
   }

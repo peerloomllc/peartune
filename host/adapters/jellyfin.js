@@ -31,6 +31,23 @@ const { makeGain } = require('../../protocol/gain')
 
 const CLIENT = 'PearTune'
 const VERSION = '0.1.0'
+const FETCH_TIMEOUT_MS = 15000
+
+async function fetchConnect (url, init = {}, ms = FETCH_TIMEOUT_MS) {
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), ms)
+  try {
+    return await fetch(url, { ...init, signal: ctl.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function safeSeg (v) {
+  const s = String(v ?? '')
+  if (!s || s === '.' || s === '..' || s.includes('/') || s.includes('\\')) return null
+  return encodeURIComponent(s)
+}
 
 // Jellyfin's clock is 100-nanosecond ticks (a .NET TimeSpan), so a three-minute
 // song is 1,800,000,000 of them. Divide by 10,000 for milliseconds.
@@ -146,7 +163,8 @@ class JellyfinAdapter {
           'content-type': 'application/json',
           ...this._authHeaders()
         },
-        body: JSON.stringify({ Username: this.username, Pw: this.password })
+        body: JSON.stringify({ Username: this.username, Pw: this.password }),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
       })
 
       if (res.status === 401) throw new Error('jellyfin: wrong username or password')
@@ -175,7 +193,8 @@ class JellyfinAdapter {
   async _call (route, params) {
     await this._auth()
     const res = await fetch(this._url(route, params), {
-      headers: { ...this._authHeaders(), accept: 'application/json' }
+      headers: { ...this._authHeaders(), accept: 'application/json' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
     })
 
     // The token was revoked (the operator logged this device out in Jellyfin's own
@@ -185,7 +204,8 @@ class JellyfinAdapter {
       this.token = null
       await this._auth()
       const again = await fetch(this._url(route, params), {
-        headers: { ...this._authHeaders(), accept: 'application/json' }
+        headers: { ...this._authHeaders(), accept: 'application/json' },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
       })
       if (!again.ok) throw new Error(`jellyfin ${route}: HTTP ${again.status}`)
       return again.json()
@@ -295,7 +315,7 @@ class JellyfinAdapter {
     // ProductName at all (its ServerName is an operator-set string, often a container
     // id, not the product). So for THIS kind, which is only ever Jellyfin or Emby, a
     // reachable server with no ProductName is Emby. That is the only signal we get.
-    const info = await fetch(`${this.base}/System/Info/Public`)
+    const info = await fetch(`${this.base}/System/Info/Public`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
       .then(r => r.ok ? r.json() : null)
       .catch(() => null)
     this._serverName = this._nameFromInfo(info)
@@ -352,6 +372,7 @@ class JellyfinAdapter {
   }
 
   async list ({ type = 'albums', limit = 100, cursor = 0, sort, order } = {}) {
+    if (!this.userId) await this._auth()
     const offset = Number(cursor) || 0
     const more = (items, total) => (offset + items.length < total ? offset + items.length : null)
 
@@ -442,9 +463,12 @@ class JellyfinAdapter {
   }
 
   async _get ({ id, type = 'track' } = {}) {
+    if (!this.userId) await this._auth()
     if (type === 'album') {
+      const seg = safeSeg(id)
+      if (!seg) return null
       const [album, songs] = await Promise.all([
-        this._call(`/Users/${this.userId}/Items/${id}`).catch(() => null),
+        this._call(`/Users/${this.userId}/Items/${seg}`).catch(() => null),
         this._call('/Items', {
           userId: this.userId,
           ParentId: id,
@@ -459,8 +483,10 @@ class JellyfinAdapter {
     }
 
     if (type === 'artist') {
+      const seg = safeSeg(id)
+      if (!seg) return null
       const [artist, albums] = await Promise.all([
-        this._call(`/Users/${this.userId}/Items/${id}`).catch(() => null),
+        this._call(`/Users/${this.userId}/Items/${seg}`).catch(() => null),
         this._call('/Items', {
           userId: this.userId,
           IncludeItemTypes: 'MusicAlbum',
@@ -501,11 +527,13 @@ class JellyfinAdapter {
     }
 
     if (type === 'genre') {
+      const seg = safeSeg(id)
+      if (!seg) return null
       // A genre IS its albums (GenreIds filters by the genre item's id). If the genre
       // only tags loose tracks (no album carries it), fall back to those songs so the
       // page is not a dead end - the same shape as the artist fallback above.
       const [genre, albums] = await Promise.all([
-        this._call(`/Users/${this.userId}/Items/${id}`).catch(() => null),
+        this._call(`/Users/${this.userId}/Items/${seg}`).catch(() => null),
         this._call('/Items', {
           userId: this.userId,
           IncludeItemTypes: 'MusicAlbum',
@@ -541,9 +569,11 @@ class JellyfinAdapter {
     // /Playlists/{id}/Items endpoint returns entries in playlist order, which is the
     // whole point of using it over a plain /Items?ParentId query.
     if (type === 'playlist') {
+      const seg = safeSeg(id)
+      if (!seg) return null
       const [pl, songs] = await Promise.all([
-        this._call(`/Users/${this.userId}/Items/${id}`).catch(() => null),
-        this._call(`/Playlists/${id}/Items`, { userId: this.userId, Fields: TRACK_FIELDS }).catch(() => null)
+        this._call(`/Users/${this.userId}/Items/${seg}`).catch(() => null),
+        this._call(`/Playlists/${seg}/Items`, { userId: this.userId, Fields: TRACK_FIELDS }).catch(() => null)
       ])
       if (!pl && !songs) return null
       return {
@@ -569,6 +599,7 @@ class JellyfinAdapter {
   async _itemId (ourId) {
     const known = this.itemIds.get(ourId)
     if (known) return known
+    if (!this.userId) await this._auth()
 
     let offset = 0
     for (;;) {
@@ -596,6 +627,7 @@ class JellyfinAdapter {
 
   async search ({ q = '', limit = 50 } = {}) {
     if (!q) return { artists: [], albums: [], tracks: [] }
+    if (!this.userId) await this._auth()
 
     // ONE call for all three kinds. /Search/Hints is the other option and it is
     // worse for us: it answers a flattened "hint" shape with no MediaSources, so
@@ -618,17 +650,18 @@ class JellyfinAdapter {
   }
 
   async art ({ coverId, size } = {}) {
-    if (!coverId) return null
+    const seg = safeSeg(coverId)
+    if (!seg) return null
     await this._auth()
 
     // maxWidth, not fillWidth: fill CROPS to the box, and cropping somebody's album
     // art to fit a square tile is a thing to do to a photo, not to a record sleeve.
-    const url = this._url(`/Items/${coverId}/Images/Primary`, {
+    const url = this._url(`/Items/${seg}/Images/Primary`, {
       maxWidth: size || undefined,
       quality: 90
     })
 
-    const res = await fetch(url, { headers: this._authHeaders() })
+    const res = await fetchConnect(url, { headers: this._authHeaders() })
     // 404 is the normal answer for an album with no artwork. Not an error - the app
     // draws its own placeholder.
     if (!res.ok) return null
@@ -661,6 +694,7 @@ class JellyfinAdapter {
   async stream ({ trackId: id, offset = 0, length, format, bitrate, timeOffsetMs } = {}) {
     const itemId = await this._itemId(id)
     if (!itemId) return null
+    if (!this.token || !this.userId) await this._auth()
 
     const transcoding = !!(format || bitrate)
 
@@ -672,7 +706,7 @@ class JellyfinAdapter {
     // while spawnTranscode kills ffmpeg the moment the reader closes. No ffmpeg ->
     // upstream transcode from the start, as before.
     if (transcoding && await hasFfmpeg()) {
-      const raw = await fetch(this._url(`/Audio/${itemId}/stream`, { static: true }), { headers: this._authHeaders() })
+      const raw = await fetchConnect(this._url(`/Audio/${itemId}/stream`, { static: true }), { headers: this._authHeaders() })
       if (raw && raw.ok && raw.body) {
         const out = spawnTranscode(Readable.fromWeb(raw.body), { format, bitrate, timeOffsetMs })
         if (out) return out
@@ -700,7 +734,7 @@ class JellyfinAdapter {
       headers.range = `bytes=${offset}-${end}`
     }
 
-    const res = await fetch(url, { headers })
+    const res = await fetchConnect(url, { headers })
     if (!res.ok && res.status !== 206) return null
     return res.body
   }

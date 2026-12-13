@@ -125,9 +125,13 @@ async function startDashboard ({ host, bind = '127.0.0.1', port = 8741, password
   let pwSource = passwordSource
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://localhost')
-
     try {
+      let url
+      try {
+        url = new URL(req.url, 'http://localhost')
+      } catch {
+        return json(res, 400, { error: 'bad request' })
+      }
       // sameHostRequest: without a password there is no cookie, so SameSite protects
       // nothing and a visited web page can drive this dashboard. See the note above.
       // Gated on !auth.enabled so a password-protected LAN install (the Umbrel) is
@@ -165,6 +169,7 @@ async function startDashboard ({ host, bind = '127.0.0.1', port = 8741, password
         // catch below then crashed the whole process (ERR_HTTP_HEADERS_SENT).
         const body = typeof stream.pipe === 'function' ? stream : Readable.fromWeb(stream)
         body.on('error', () => res.destroy())
+        res.on('close', () => body.destroy?.())
         return body.pipe(res)
       }
 
@@ -760,7 +765,10 @@ async function startDashboard ({ host, bind = '127.0.0.1', port = 8741, password
   return {
     server,
     port,
-    close: () => new Promise(resolve => server.close(resolve))
+    close: () => new Promise(resolve => {
+      server.close(resolve)
+      server.closeAllConnections?.()
+    })
   }
 }
 

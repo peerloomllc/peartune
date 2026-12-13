@@ -79,10 +79,14 @@ function spawnTranscode (input, { format = 'mp3', bitrate, timeOffsetMs, headers
   try {
     ff = spawn(FFMPEG, args, { stdio: [piped ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
   } catch {
+    if (piped) { try { input.destroy?.() } catch {} }
     return null // ffmpeg vanished between the check and here
   }
 
-  const kill = () => { try { ff.kill('SIGKILL') } catch {} }
+  const kill = () => {
+    try { ff.kill('SIGKILL') } catch {}
+    if (piped) { try { input.destroy?.() } catch {} }
+  }
   ff.stdout.on('close', kill)
   ff.stdout.on('error', kill)
   ff.on('error', (e) => { log('transcode:failed', { err: e?.message }); kill() })

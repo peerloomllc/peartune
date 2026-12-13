@@ -31,6 +31,18 @@ const { parsePlain, fromTimedLines } = require('../lyrics')
 const { makeGain } = require('../../protocol/gain')
 const { trackId } = require('../../protocol/ids')
 
+const FETCH_TIMEOUT_MS = 15000
+
+async function fetchConnect (url, init = {}, ms = FETCH_TIMEOUT_MS) {
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), ms)
+  try {
+    return await fetch(url, { ...init, signal: ctl.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 // What Subsonic can actually sort, and it is uneven. getAlbumList2 offers a few
 // fixed orderings for ALBUMS (alphabetical-by-name/artist, and by-year), so those
 // three keys work - but only ascending, since the API has no order flag (see the
@@ -168,7 +180,7 @@ class SubsonicAdapter {
   }
 
   async _fetch (method, params) {
-    const res = await fetch(this._url(method, params))
+    const res = await fetch(this._url(method, params), { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
     if (!res.ok) throw new Error(`subsonic ${method}: HTTP ${res.status}`)
     const body = await res.json()
     const sr = body['subsonic-response']
@@ -590,7 +602,7 @@ class SubsonicAdapter {
 
   async art ({ coverId, size }) {
     if (!coverId) return null
-    const res = await fetch(this._url('getCoverArt', { id: coverId, size }))
+    const res = await fetchConnect(this._url('getCoverArt', { id: coverId, size }))
     if (!res.ok) return null
     // Navidrome answers a 200 with an image body; hand the byte stream straight
     // to the media channel.
@@ -649,7 +661,7 @@ class SubsonicAdapter {
     // ffmpeg the moment the reader closes. No ffmpeg -> upstream transcode from the
     // start (from second 0 if an offset was asked for - ping's caps already said so).
     if (transcoding && await hasFfmpeg()) {
-      const raw = await fetch(this._url('stream', { id: songId, format: 'raw' }))
+      const raw = await fetchConnect(this._url('stream', { id: songId, format: 'raw' }))
       if (raw.ok && raw.body) {
         const out = spawnTranscode(Readable.fromWeb(raw.body), { format, bitrate, timeOffsetMs })
         if (out) return out
@@ -672,7 +684,7 @@ class SubsonicAdapter {
       headers.range = `bytes=${offset}-${end}`
     }
 
-    const res = await fetch(url, { headers })
+    const res = await fetchConnect(url, { headers })
     if (!res.ok && res.status !== 206) return null
     return res.body
   }

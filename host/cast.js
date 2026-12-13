@@ -26,6 +26,7 @@
 const crypto = require('crypto')
 const http = require('http')
 const os = require('os')
+const { Readable } = require('stream')
 
 const { decide } = require('@peerloom/host/gate')
 const { SCOPE } = require('@peerloom/host/constants')
@@ -148,7 +149,9 @@ class CastSessions {
 
     this.server = null
     this.port = 0
+    this._starting = null
     this.timer = null
+    this._polling = false
   }
 
   // A STABLE port on loopback, not an ephemeral one.
@@ -163,27 +166,42 @@ class CastSessions {
   // library that will not serve music because a port is busy would be a bad trade. The
   // dashboard shows whichever port was actually taken, so the config can be regenerated.
   async start () {
-    if (this.server) return this.port
-    this.server = http.createServer((req, res) => this._serve(req, res))
-    const listen = (srv, port) => new Promise((resolve, reject) => {
-      const onErr = (e) => { srv.removeListener('error', onErr); reject(e) }
-      srv.once('error', onErr)
-      srv.listen(port, BIND, () => { srv.removeListener('error', onErr); resolve() })
-    })
+    if (this.server && this.port) return this.port
+    if (this._starting) return this._starting
+    this._starting = (async () => {
+      const handler = (req, res) => {
+        this._serve(req, res).catch((e) => {
+          this.log('cast:serve-failed', { err: e?.message })
+          try { if (!res.headersSent) res.writeHead(500); res.destroy() } catch {}
+        })
+      }
+      const listen = (srv, port) => new Promise((resolve, reject) => {
+        const onErr = (e) => { srv.removeListener('error', onErr); reject(e) }
+        srv.once('error', onErr)
+        srv.listen(port, BIND, () => { srv.removeListener('error', onErr); resolve() })
+      })
+      let srv = http.createServer(handler)
+      try {
+        await listen(srv, PREFERRED_PORT)
+      } catch (e) {
+        // A FRESH server for the retry. An http.Server whose listen() failed cannot simply
+        // be listened on again - it comes back bound to nothing and every request to it
+        // fails, which is exactly how this showed up in the suite.
+        this.log('cast:port-busy', { port: PREFERRED_PORT, err: e?.code })
+        try { srv.close() } catch {}
+        srv = http.createServer(handler)
+        await listen(srv, 0)
+      }
+      this.server = srv
+      this.port = srv.address().port
+      this.log('cast:listening', { port: this.port, bind: BIND, advertise: castHost() })
+      return this.port
+    })()
     try {
-      await listen(this.server, PREFERRED_PORT)
-    } catch (e) {
-      // A FRESH server for the retry. An http.Server whose listen() failed cannot simply
-      // be listened on again - it comes back bound to nothing and every request to it
-      // fails, which is exactly how this showed up in the suite.
-      this.log('cast:port-busy', { port: PREFERRED_PORT, err: e?.code })
-      try { this.server.close() } catch {}
-      this.server = http.createServer((req, res) => this._serve(req, res))
-      await listen(this.server, 0)
+      return await this._starting
+    } finally {
+      this._starting = null
     }
-    this.port = this.server.address().port
-    this.log('cast:listening', { port: this.port, bind: BIND, advertise: castHost() })
-    return this.port
   }
 
   async close () {
@@ -195,8 +213,13 @@ class CastSessions {
     }
     this.tokens.clear()
     if (this.server) {
-      await new Promise(resolve => this.server.close(resolve))
+      const srv = this.server
       this.server = null
+      this.port = 0
+      await new Promise(resolve => {
+        srv.close(resolve)
+        srv.closeAllConnections?.()
+      })
     }
   }
 
@@ -313,8 +336,13 @@ class CastSessions {
       const at = action === 'next' ? q.index + 1 : q.index - 1
       if (at < 0) return say(409, { error: 'at the start' })
       if (at >= q.items.length) return say(409, { error: 'at the end' })
+      try {
+        await this.play({ deviceKey: key, trackId: q.items[at], entityId })
+      } catch (e) {
+        this.log('voice:' + action + '-failed', { err: e?.message })
+        return say(500, { error: e?.message || 'playback failed' })
+      }
       q.index = at
-      await this.play({ deviceKey: key, trackId: q.items[at], entityId })
       this.log('voice:' + action, { at, of: q.items.length })
       return say(200, { ok: true, action, at, of: q.items.length, label: q.label || null })
     }
@@ -505,9 +533,9 @@ class CastSessions {
         }
         let body = null
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { return deny(400) }
-        return url.pathname === '/voice/play'
+        return await (url.pathname === '/voice/play'
           ? this._voicePlay(req, res, body)
-          : this._voiceControl(req, res, body)
+          : this._voiceControl(req, res, body))
       }
 
       const m = /^\/a\/([A-Za-z0-9_-]+)$/.exec(url.pathname)
@@ -535,17 +563,18 @@ class CastSessions {
         return deny(403)
       }
 
-      const stream = await this.getAdapter().stream({ trackId: entry.trackId })
-      if (!stream) return deny(404)
+      const raw = await this.getAdapter().stream({ trackId: entry.trackId })
+      if (!raw) return deny(404)
+      const body = typeof raw.pipe === 'function' ? raw : Readable.fromWeb(raw)
 
       res.writeHead(200, { 'content-type': 'audio/mpeg', 'accept-ranges': 'none' })
       if (req.method === 'HEAD') {
-        stream.destroy?.()
+        body.destroy?.()
         return res.end()
       }
-      stream.on('error', () => res.destroy())
-      res.on('close', () => stream.destroy?.())
-      stream.pipe(res)
+      body.on('error', () => res.destroy())
+      res.on('close', () => body.destroy?.())
+      body.pipe(res)
     } catch (e) {
       this.log('cast:serve-failed', { err: e?.message })
       try { deny(500) } catch {}
@@ -693,57 +722,64 @@ class CastSessions {
   }
 
   async _poll () {
-    for (const [deviceKey, set] of [...this.byDevice.entries()]) {
-      for (const [entityId, row] of [...set.entries()]) {
-        let state
-        try {
-          state = await this.speakers.getState(entityId)
-        } catch {
-          continue // HA blipped; try again next tick rather than ending the cast
-        }
-        if (!state) continue
-
-        if (state.state === 'playing') {
-          row.sawPlaying = true
-          continue
-        }
-        // 'unavailable' means HA or the device went away - treat it as the end of
-        // the cast rather than retrying forever (proposal, Open question 4).
-        const ended = row.sawPlaying && (state.state === 'idle' || state.state === 'off' ||
-          state.state === 'standby' || state.state === 'unavailable')
-        if (!ended) continue
-
-        this.tokens.delete(row.token)
-        set.delete(entityId)
-        if (!set.size) this.byDevice.delete(deviceKey)
-        this.log('cast:ended', { device: String(deviceKey).slice(0, 8), entityId, state: state.state })
-
-        // A HOST-HELD queue advances here, because nothing else can: there is no app on the
-        // other end of a voice cast. An app-driven cast has no queue here and falls through
-        // to the push, which is what it has always done.
-        const q = this.queues.get(deviceKey)
-        if (q && q.index + 1 < q.items.length) {
-          q.index++
+    if (this._polling) return
+    this._polling = true
+    try {
+      for (const [deviceKey, set] of [...this.byDevice.entries()]) {
+        for (const [entityId, row] of [...set.entries()]) {
+          let state
           try {
-            await this.play({ deviceKey, trackId: q.items[q.index], entityId })
-            // play() with no queue leaves this.queues alone, so the label survives.
-            this.log('cast:queue-advance', { at: q.index, of: q.items.length })
+            state = await this.speakers.getState(entityId)
+          } catch {
+            continue // HA blipped; try again next tick rather than ending the cast
+          }
+          if (!state) continue
+          if (set.get(entityId) !== row) continue
+
+          if (state.state === 'playing') {
+            row.sawPlaying = true
             continue
-          } catch (e) {
-            this.log('cast:queue-advance-failed', { err: e?.message })
+          }
+          // 'unavailable' means HA or the device went away - treat it as the end of
+          // the cast rather than retrying forever (proposal, Open question 4).
+          const ended = row.sawPlaying && (state.state === 'idle' || state.state === 'off' ||
+            state.state === 'standby' || state.state === 'unavailable')
+          if (!ended) continue
+
+          this.tokens.delete(row.token)
+          set.delete(entityId)
+          if (!set.size) this.byDevice.delete(deviceKey)
+          this.log('cast:ended', { device: String(deviceKey).slice(0, 8), entityId, state: state.state })
+
+          // A HOST-HELD queue advances here, because nothing else can: there is no app on the
+          // other end of a voice cast. An app-driven cast has no queue here and falls through
+          // to the push, which is what it has always done.
+          const q = this.queues.get(deviceKey)
+          if (q && q.index + 1 < q.items.length) {
+            q.index++
+            try {
+              await this.play({ deviceKey, trackId: q.items[q.index], entityId })
+              // play() with no queue leaves this.queues alone, so the label survives.
+              this.log('cast:queue-advance', { at: q.index, of: q.items.length })
+              continue
+            } catch (e) {
+              this.log('cast:queue-advance-failed', { err: e?.message })
+              this.queues.delete(deviceKey)
+            }
+          } else if (q) {
+            this.log('cast:queue-done', { of: q.items.length })
             this.queues.delete(deviceKey)
           }
-        } else if (q) {
-          this.log('cast:queue-done', { of: q.items.length })
-          this.queues.delete(deviceKey)
-        }
 
-        if (this.presence) {
-          this.presence.notify(deviceKey, 'speaker:ended', { entityId, trackId: row.trackId })
+          if (this.presence) {
+            this.presence.notify(deviceKey, 'speaker:ended', { entityId, trackId: row.trackId })
+          }
         }
       }
+      if (!this.byDevice.size) this._stopPolling()
+    } finally {
+      this._polling = false
     }
-    if (!this.byDevice.size) this._stopPolling()
   }
 }
 
