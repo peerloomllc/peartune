@@ -133,8 +133,18 @@ function parseRange (header, size) {
   if (!header) return { start: 0, end: size - 1, partial: false }
   const r = RANGE.exec(String(header).trim())
   if (!r) return { start: 0, end: size - 1, partial: false }
-  let start = r[1] ? Number(r[1]) : 0
-  let end = r[2] ? Number(r[2]) : size - 1
+  if (!r[1] && !r[2]) return null
+  let start
+  let end
+  if (!r[1] && r[2]) {
+    const suffix = Number(r[2])
+    if (!suffix || suffix <= 0) return null
+    start = Math.max(0, size - suffix)
+    end = size - 1
+  } else {
+    start = Number(r[1])
+    end = r[2] ? Number(r[2]) : size - 1
+  }
   if (end >= size) end = size - 1
   if (start >= size || start > end) return null
   return { start, end, partial: true }
@@ -716,4 +726,4 @@ function createAudioShim ({ log = () => {}, defaultClient = async () => null, qu
   }
 }
 
-module.exports = { createAudioShim, mimeFor, cacheWholeTrack, BOOK_CACHE_MAX_BYTES, parseUrl, DEFAULT_ART_SIZE, STREAM_WINDOW }
+module.exports = { createAudioShim, mimeFor, parseRange, cacheWholeTrack, BOOK_CACHE_MAX_BYTES, parseUrl, DEFAULT_ART_SIZE, STREAM_WINDOW }

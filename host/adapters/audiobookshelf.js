@@ -412,7 +412,12 @@ class AudiobookshelfAdapter {
     // A transcode reads the file's URL itself rather than a pipe: a book's index is often at
     // the END of an m4b, which ffmpeg can only reach by seeking, and a pipe cannot seek.
     if ((format || bitrate) && await hasFfmpeg()) {
-      await this._auth()
+      if (this.username) {
+        // Refresh an expired username/password token via _fetch's 401 retry before handing it to ffmpeg.
+        await this._fetch(route, undefined, { method: 'HEAD' }).catch(() => null)
+      } else {
+        await this._auth()
+      }
       const out = spawnTranscode(this._url(route), {
         format,
         bitrate,

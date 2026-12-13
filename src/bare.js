@@ -1539,7 +1539,7 @@ function startWatchdog () {
 async function watchdogTick () {
   const actions = linkActions({
     hosts: loadHostsFile().hosts,
-    defaultLibraryId,
+    activeLibraryId: defaultLibraryId,
     isLive: (libId) => !!clientFor(libId),
     provenAt: (libId) => { const c = clientFor(libId); return c ? c.lastActivityAt : 0 },
     now: Date.now()

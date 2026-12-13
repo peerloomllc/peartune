@@ -68,6 +68,7 @@ export function PairFlow ({ toast, onDone, guestOption = true, owner = false }) 
   useEffect(() => {
     if (!qr || outcome) return
     let done = false
+    let closeTimer = null
     const t = setInterval(async () => {
       if (done) return
       const st = await api('/api/state').catch(() => null)
@@ -77,7 +78,7 @@ export function PairFlow ({ toast, onDone, guestOption = true, owner = false }) 
         done = true
         const label = fresh.label || 'a device'
         setOutcome({ ok: true, label, owner: owner || fresh.scope === 'owner' })
-        setTimeout(() => onDone({ ok: true, label }), 2200)
+        closeTimer = setTimeout(() => onDone({ ok: true, label }), 2200)
       } else if (st.pairing === false) {
         // The window ended with nobody through it. Do NOT auto-close: the operator is standing
         // there and needs a fresh code, not a modal that vanishes.
@@ -85,7 +86,7 @@ export function PairFlow ({ toast, onDone, guestOption = true, owner = false }) 
         setOutcome({ ok: false })
       }
     }, 1000)
-    return () => { done = true; clearInterval(t) }
+    return () => { done = true; clearInterval(t); clearTimeout(closeTimer) }
   }, [qr, outcome])
 
   const start = async () => {

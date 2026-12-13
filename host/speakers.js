@@ -182,6 +182,7 @@ class Speakers {
     const next = { ...this.config, ...pick(incoming || {}) }
     for (const s of SECRETS) {
       if (!incoming || incoming[s] === undefined || incoming[s] === '') next[s] = this.config[s]
+      else if (incoming[s] === null) next[s] = ''
     }
     if (!next.baseUrl) next.baseUrl = DEFAULT_BASE_URL
     if (next.enabled) {
