@@ -53,17 +53,22 @@ export function SpeakersPanel ({ toast }) {
 
   const save = async () => {
     setBusy('save')
-    // An empty token field means "keep the stored one", the same rule the music
-    // source panel uses for passwords - so it is only sent when actually typed.
-    const body = { enabled: cfg.enabled, baseUrl: cfg.baseUrl }
-    if (token) body.token = token
-    const r = await api('/api/speakers', body)
-    setBusy(null)
-    if (!r.ok) return notify('Could not save', r.error || 'unknown error')
-    setToken('')
-    setDirty(false)
-    await load(true)
-    if (toast) toast('Speakers saved')
+    try {
+      // An empty token field means "keep the stored one", the same rule the music
+      // source panel uses for passwords - so it is only sent when actually typed.
+      const body = { enabled: cfg.enabled, baseUrl: cfg.baseUrl, ledStyle: cfg.ledStyle, haConfigDir: cfg.haConfigDir }
+      if (token) body.token = token
+      const r = await api('/api/speakers', body)
+      if (!r.ok) return notify('Could not save', r.error || 'unknown error')
+      setToken('')
+      setDirty(false)
+      await load(true)
+      if (toast) toast('Speakers saved')
+    } catch (e) {
+      notify('Could not save', e?.message || 'network error')
+    } finally {
+      setBusy(null)
+    }
   }
 
   // Generated from what the host actually reports, so the port and token can never drift
@@ -108,47 +113,67 @@ export function SpeakersPanel ({ toast }) {
 
   const writeHaConfig = async () => {
     setBusy('write')
-    // Send the YAML the operator is looking at, so what lands on disk is what was shown.
-    const r = await api('/api/speakers/ha-config', { yaml: haYaml, include: PACKAGE_INCLUDE })
-    setBusy(null)
-    if (!r.ok) return notify('Could not write it', r.error || 'unknown error')
-    notify('Home Assistant is set up',
-      (r.addedInclude ? 'Wrote the file and added the packages line to configuration.yaml. ' : 'Wrote the file. ') +
-      'Restart Home Assistant, then say "Okay Nabu, put on Led Zeppelin".')
+    try {
+      // Send the YAML the operator is looking at, so what lands on disk is what was shown.
+      const r = await api('/api/speakers/ha-config', { yaml: haYaml, include: PACKAGE_INCLUDE })
+      if (!r.ok) return notify('Could not write it', r.error || 'unknown error')
+      notify('Home Assistant is set up',
+        (r.addedInclude ? 'Wrote the file and added the packages line to configuration.yaml. ' : 'Wrote the file. ') +
+        'Restart Home Assistant, then say "Okay Nabu, put on Led Zeppelin".')
+    } catch (e) {
+      notify('Could not write it', e?.message || 'network error')
+    } finally {
+      setBusy(null)
+    }
   }
 
   const enableVoice = async () => {
     setBusy('voice')
-    const r = await api('/api/speakers/voice', { enabled: true, entityId: cfg.voiceEntityId || '' })
-    setBusy(null)
-    if (!r.ok) return notify('Could not turn on voice control', r.error || 'unknown error')
-    setVoiceToken(r.voiceToken || '')
-    if (r.port) setCastPort(r.port)
-    await load(true)
+    try {
+      const r = await api('/api/speakers/voice', { enabled: true, entityId: cfg.voiceEntityId || '' })
+      if (!r.ok) return notify('Could not turn on voice control', r.error || 'unknown error')
+      setVoiceToken(r.voiceToken || '')
+      if (r.port) setCastPort(r.port)
+      await load(true)
+    } catch (e) {
+      notify('Could not turn on voice control', e?.message || 'network error')
+    } finally {
+      setBusy(null)
+    }
   }
 
   const disableVoice = async () => {
     setBusy('voice')
-    const r = await api('/api/speakers/voice', { enabled: false })
-    setBusy(null)
-    if (!r.ok) return notify('Could not turn it off', r.error || 'unknown error')
-    setVoiceToken('')
-    await load(true)
-    if (toast) toast('Voice control off')
+    try {
+      const r = await api('/api/speakers/voice', { enabled: false })
+      if (!r.ok) return notify('Could not turn it off', r.error || 'unknown error')
+      setVoiceToken('')
+      await load(true)
+      if (toast) toast('Voice control off')
+    } catch (e) {
+      notify('Could not turn it off', e?.message || 'network error')
+    } finally {
+      setBusy(null)
+    }
   }
 
   const setVoiceSpeaker = async (entityId) => {
     setCfg(c => ({ ...c, voiceEntityId: entityId }))
-    await api('/api/speakers', { enabled: cfg.enabled, baseUrl: cfg.baseUrl, voiceEntityId: entityId })
+    await api('/api/speakers', { enabled: cfg.enabled, baseUrl: cfg.baseUrl, voiceEntityId: entityId }).catch(() => {})
   }
 
   const test = async () => {
     setBusy('test')
-    const r = await api('/api/speakers/test', {})
-    setBusy(null)
-    if (!r.ok) return notify('Could not reach Home Assistant', r.error || 'unknown error')
-    notify('Home Assistant is reachable', `Found ${r.speakers} speaker${r.speakers === 1 ? '' : 's'}.`)
-    await load()
+    try {
+      const r = await api('/api/speakers/test', {})
+      if (!r.ok) return notify('Could not reach Home Assistant', r.error || 'unknown error')
+      notify('Home Assistant is reachable', `Found ${r.speakers} speaker${r.speakers === 1 ? '' : 's'}.`)
+      await load()
+    } catch (e) {
+      notify('Could not reach Home Assistant', e?.message || 'network error')
+    } finally {
+      setBusy(null)
+    }
   }
 
   return (
