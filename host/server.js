@@ -600,7 +600,7 @@ class PearTuneHost {
       await this.grants.revoke(key, { by: 'operator' }).catch(() => null)
       await this.casts.stopFor(Grants.keyOf(key)).catch(() => 0)
     }
-    this.speakers.save({ voiceEnabled: false, voiceToken: '' })
+    this.speakers.save({ voiceEnabled: false, voiceToken: null })
     this.log('voice:disabled')
     this.notifyOwnersDevicesChanged()
     return { ok: true }

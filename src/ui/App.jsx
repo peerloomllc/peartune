@@ -3338,6 +3338,7 @@ function usePress (onPress, onLongPress) {
     clearTimeout(timer.current)
     timer.current = null
   }
+  useEffect(() => clear, [])
 
   return {
     onTouchStart: () => {
@@ -3411,8 +3412,12 @@ function QueueScreen ({ items, index, skin, onJump, onMove, onRemove, onClear })
       return { ...d, dy, insertAt }
     })
   }
+  const dragRef = useRef(null)
+  dragRef.current = drag
   const dragEnd = () => {
-    setDrag(d => { if (d && d.from !== d.insertAt) onMove(d.from, d.insertAt); return null })
+    const d = dragRef.current
+    setDrag(null)
+    if (d && d.from !== d.insertAt) onMove(d.from, d.insertAt)
   }
   const rowShift = (i) => {
     if (!drag) return 0
@@ -5818,8 +5823,12 @@ function PlaylistScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, on
       return { ...d, dy, insertAt }
     })
   }
+  const dragRef = useRef(null)
+  dragRef.current = drag
   const dragEnd = () => {
-    setDrag(d => { if (d) reorderTo(d.from, d.insertAt); return null })
+    const d = dragRef.current
+    setDrag(null)
+    if (d) reorderTo(d.from, d.insertAt)
   }
 
   // Where does row `i` sit right now (its transform), given a live drag?

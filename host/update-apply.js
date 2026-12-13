@@ -137,7 +137,7 @@ function planApply (update, assets, opts = {}) {
 
 async function download (url, dest, { fetchImpl } = {}) {
   const doFetch = fetchImpl || globalThis.fetch
-  const res = await doFetch(url, { redirect: 'follow', headers: { 'user-agent': 'peartune-host' } })
+  const res = await doFetch(url, { redirect: 'follow', headers: { 'user-agent': 'peartune-host' }, signal: AbortSignal.timeout(300000) })
   if (!res.ok) throw new Error(`download http ${res.status}`)
   await fs.promises.writeFile(dest, Buffer.from(await res.arrayBuffer()))
   return dest
@@ -153,7 +153,7 @@ async function downloadAndVerify (plan, { workDir, fetchImpl } = {}) {
   await download(plan.url, file, { fetchImpl })
 
   const doFetch = fetchImpl || globalThis.fetch
-  const res = await doFetch(plan.sha256Url, { redirect: 'follow', headers: { 'user-agent': 'peartune-host' } })
+  const res = await doFetch(plan.sha256Url, { redirect: 'follow', headers: { 'user-agent': 'peartune-host' }, signal: AbortSignal.timeout(30000) })
   if (!res.ok) throw new VerifyError(`sha256 sidecar http ${res.status}`)
   const expected = parseSha256Sidecar(await res.text())
   if (!expected) throw new VerifyError('unparseable sha256 sidecar')
@@ -283,7 +283,7 @@ const APPLIERS = {
   // half-way through replacing files. Win32_Process.Create re-parents it under
   // WmiPrvSE, which is the seeder's trick and the reason it works there.
   windows: async ({ file, exec }) => {
-    const cmd = `"${file}" /S`
+    const cmd = `"${file}" /S`.replace(/'/g, "''")
     await exec(['powershell', '-NoProfile', '-NonInteractive', '-Command',
       `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='${cmd}'} | Out-Null`])
     return { restarted: true, via: 'installer' }
@@ -435,14 +435,14 @@ class UpdateApplier {
   getState () { return { ...this._state } }
 
   async apply () {
+    // One at a time. A second click while a 130MB download is in flight must not
+    // start a second download over the top of the first or clobber running state.
+    if (this._state.status === 'running') return this.getState()
     const update = typeof this._getUpdate === 'function' ? this._getUpdate() : null
     if (!update || !update.available) {
       this._state = { status: 'no-update' }
       return this.getState()
     }
-    // One at a time. A second click while a 130MB download is in flight must not
-    // start a second download over the top of the first.
-    if (this._state.status === 'running') return this.getState()
     this._state = { status: 'running', version: update.latest }
 
     // Every failure below lands here: the operator is offered the release page,
@@ -450,9 +450,11 @@ class UpdateApplier {
     // back to "download it yourself" is always available and never wrong.
     const manual = { status: 'needs-manual', version: update.latest, htmlUrl: update.htmlUrl || null }
 
+    let dlDir = null
     try {
       const plan = planApply(update, update.assets, { platform: this._platform, arch: this._arch, appImage: this._target })
-      const { file, digest } = await downloadAndVerify(plan, { fetchImpl: this._fetchImpl })
+      const { file, digest, dir } = await downloadAndVerify(plan, { fetchImpl: this._fetchImpl })
+      dlDir = dir
       this._log('update:verified', { version: plan.version, digest: digest.slice(0, 12) })
 
       const supervisor = await detectSupervisor({ platform: this._platform, exec: this._exec, fsImpl: this._fs })
@@ -461,6 +463,11 @@ class UpdateApplier {
       // Windows (the installer knows where it lives).
       const target = this._platform === 'darwin' ? macAppRoot(process.execPath) : this._target
       const r = await applyUpdate(plan, { file, digest, supervisor, target, exec: this._exec, log: this._log })
+      // Windows launches an async installer from dlDir; every other applier already copied/installed it.
+      if (plan.applier !== 'windows' && dlDir) {
+        try { fs.rmSync(dlDir, { recursive: true, force: true }) } catch {}
+        dlDir = null
+      }
 
       if (r.needsRelaunch) {
         // staleDaemon means the swap landed but the OLD host is still serving and we
@@ -483,6 +490,7 @@ class UpdateApplier {
         this._state = { status: 'restarting', version: plan.version, via: r.via || 'supervisor' }
       }
     } catch (e) {
+      if (dlDir) { try { fs.rmSync(dlDir, { recursive: true, force: true }) } catch {} }
       // A verification failure is NOT the same as "not wired for this platform",
       // and the dashboard says so - one means something is wrong with the
       // download, the other means this platform simply cannot self-apply yet.

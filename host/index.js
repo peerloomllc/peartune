@@ -213,11 +213,18 @@ async function main () {
     console.log(`\n  ${link}\n`)
   }
 
+  let shuttingDown = false
   const shutdown = async (sig) => {
+    if (shuttingDown) return
+    shuttingDown = true
     console.log(`\n${sig}, shutting down...`)
-    await dashboard.close()
-    await host.close()
-    process.exit(0)
+    try { upd.checker?.stop?.() } catch {}
+    try {
+      await dashboard.close().catch(() => {})
+      await host.close().catch(() => {})
+    } finally {
+      process.exit(0)
+    }
   }
   process.on('SIGINT', () => shutdown('SIGINT'))
   process.on('SIGTERM', () => shutdown('SIGTERM'))

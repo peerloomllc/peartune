@@ -58,7 +58,7 @@ export default function App () {
   }, [])
 
   const refresh = useCallback(async () => {
-    const s = await api('/api/state')
+    const s = await api('/api/state').catch(() => null)
     if (s && s.stats) {
       setState(s)
       // Decided once, off the first state we ever see. Re-deciding on every poll
