@@ -34,6 +34,7 @@ const { reindexAfterMove, reindexAfterRemove, nextUpMoves } = require('./queue-i
 const { factorFor } = require('../protocol/gain')
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { decideStarve, decideRecover } = require('./starve')
+const { workletSleep } = require('./worklet-sleep')
 const { chapterEndAfter, crossedChapterEnd } = require('./chapter-sleep')
 const { resumeArgs, leftTrackArgs, saveDue } = require('./resume-save')
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -417,6 +418,7 @@ export default function App () {
       player.current = p
 
       const onStatus = (s: any) => {
+        checkWorkletSleep()
         // A STRAY PLAY WHILE CASTING, and this is the one that bites hardest.
         //
         // The lock screen and headset buttons reach ExoPlayer through its MediaSession,
@@ -1338,6 +1340,18 @@ export default function App () {
     return false
   }
 
+  // iPhones: awake in the background only while something plays (app/worklet-sleep.js).
+  function checkWorkletSleep () {
+    const w = workletRef.current
+    if (Platform.OS !== 'ios' || !w) return
+    const next = workletSleep({
+      appState: AppState.currentState,
+      suspended: w.suspended,
+      timeControlStatus: player.current?.currentStatus?.timeControlStatus
+    })
+    if (next) w[next]()
+  }
+
   function stopPlayer () {
     if (heartbeat.current) { clearInterval(heartbeat.current); heartbeat.current = null }
     if (!player.current) return
@@ -1348,6 +1362,7 @@ export default function App () {
       player.current.remove()
     } catch {}
     player.current = null
+    checkWorkletSleep()
   }
 
   // A network drop. Keep the player and the queue; try to get back in. On a switch
@@ -1877,6 +1892,7 @@ export default function App () {
     // to prevent - but the app must not still be sitting on a dead connection when
     // the user returns to it. Tell the UI, and it reconnects before they notice.
     const appState = AppState.addEventListener('change', (s) => {
+      checkWorkletSleep() // bare-kit has just asked it to sleep
       // WebView resume-freeze recovery (Android only - iOS/WKWebView has no cached-app freezer).
       // Terminating the renderer is what actually unfreezes the screen; the reload it triggers is
       // why this is gated on a real absence rather than every glance at another app.
