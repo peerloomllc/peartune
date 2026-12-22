@@ -4760,5 +4760,8 @@ BareKit.IPC.on('data', (data) => {
   }
 })
 
+// iPhones: go to sleep with the app, so iOS does not end it.
+if (PLATFORM === 'ios') require('./iosSleep').sleepWithApp(Bare, () => swarm, { log })
+
 log('worklet:loaded')
 emit('ready', {})
