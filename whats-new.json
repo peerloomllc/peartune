@@ -1,0 +1,223 @@
+[
+  {
+    "version": "1.1.15",
+    "sections": [
+      {
+        "title": "Improvements",
+        "items": [
+          "Android Back now closes every open sheet (Display, Sleep timer, Speakers, Speed, Bookmarks, Chapters, Lyrics, Playlist picker and Relay prompt) instead of exiting the app or collapsing the player behind it.",
+          "Skipping or scrubbing lower-bitrate tracks now stops the server from streaming the old audio right away, saving bandwidth.",
+          "Unresponsive music servers now time out instead of stalling server startup indefinitely, and the server shuts down cleanly even while the dashboard is open."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Fixed casting to speakers failing on Subsonic, Navidrome, Jellyfin and Audiobookshelf libraries.",
+          "Fixed a server crash when Home Assistant could not be reached during a voice command.",
+          "Fixed removing a downloaded album breaking playback for those tracks after restarting the app.",
+          "Fixed editing the queue breaking scrubbing on lower-bitrate tracks.",
+          "Fixed stopping playback with the X button and tapping the same track in the Queue tab losing the mini-player and lock-screen controls.",
+          "Fixed finished single-track albums and audiobooks staying stuck in Continue Listening.",
+          "Fixed paused lower-bitrate tracks starting playback on their own after a brief connection drop.",
+          "Fixed saved queues auto-playing on launch or library switch on iPhone.",
+          "Fixed offline favorites, resume positions and play counts occasionally double-sending or dropping when reconnecting.",
+          "Fixed switching libraries leaving old Artists, Genres or Books screens on display, and fixed pull-to-refresh on Genres reloading Albums instead.",
+          "Fixed rapidly removing songs from a playlist bringing deleted songs back.",
+          "Fixed the Download over cellular and Off-LAN relay toggles in Settings visually resetting when switching tabs.",
+          "Fixed the dashboard Speakers Save button silently dropping the light-ring style and Home Assistant folder path.",
+          "Fixed renamed devices on the dashboard missing the option to assign them to a new person, and fixed dashboard buttons staying disabled after a brief network error."
+        ]
+      },
+      {
+        "title": "Security",
+        "items": [
+          "Tightened Jellyfin item and artwork ID handling so requests cannot reach unintended server paths.",
+          "Fixed multi-library offline checks so each library enforces its own access window independently."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.1.14",
+    "sections": [
+      {
+        "title": "Improvements",
+        "items": [
+          "First-time setup is easier to follow. The welcome screen now shows your music travelling from the computer that holds it to your phone.",
+          "When setup asks whose music you're connecting to, you can now tap a picture card: \"It's mine\", \"It's a friend's\" or \"I don't have one yet\".",
+          "The pairing step now shows what to do: the code on your computer's dashboard, its five-minute timer and your phone scanning it.",
+          "The new pictures work in both light and dark mode, and they stay still if your phone is set to reduce motion."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.1.13",
+    "sections": [
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Audiobooks now remember your place when the phone is locked. Before, if a book moved on to its next file while the screen was off, \"Continue\" could take you back to an earlier file or to the start.",
+          "On a newly paired phone, your place in a book, your favorites and your play counts are now kept from the very first session. Before, they could disappear the next time the app reconnected. (Update your PearTune server to get this fix.)",
+          "The iPhone app no longer closes right after opening on iOS 27."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.12",
+    "sections": [
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Music no longer stops in the background on Android after you pause for a while and then play again.",
+          "On the desktop app, \"Update Now\" is only offered when there's an update it can actually install."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.11",
+    "sections": [
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Android: music no longer stops about 30 seconds after you leave the app or lock your screen"
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.10",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "**Lyrics.** Tap the quote button in the player to read along. When your music has timed lyrics, the line being sung lights up and follows the song, and tapping a line jumps straight to it.",
+          "**Play next.** Long-press an album, artist or song and choose Play next to hear it right after the current song, instead of at the end of the queue.",
+          "**Even out the volume.** Loud albums no longer blast after quiet ones. Turn it on in Settings > Sound and downloads, and choose Track (best for shuffle) or Album (keeps each album's own quiet and loud moments)."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "On Android 13 and newer, the play, pause and skip controls now show up in your notifications and on the lock screen while music is playing. PearTune asks for permission the first time you press play."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.9",
+    "sections": [
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Audiobooks and podcasts made of many files now play in the right order. Before, some folders showed their episodes jumbled, for example episode 300 before episode 1."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.8",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Audiobooks. PearTune now plays audiobooks: m4b and m4a files, or books split into mp3 parts. In the dashboard, tick \"Audiobooks\" next to a folder and those books get their own Books section, with covers.",
+          "Audiobookshelf support. If you use Audiobookshelf, add it in the dashboard and its books appear in PearTune next to your music. You can listen to them from anywhere without setting up remote access.",
+          "Pick up where you left off. Books remember your place, even near the very end, and a \"Continue listening\" row takes you straight back. Everyone in your library keeps their own place.",
+          "Chapters. Jump to the next or previous chapter, or choose one from a list. The current chapter shows under the controls.",
+          "Playback speed. Listen to books anywhere from 0.8x to 2x. Music always plays at normal speed.",
+          "Bookmarks. Save a spot in a book with an optional note. Jump back to it from the player or the book's page.",
+          "End-of-chapter sleep timer. The sleep timer can stop playback when the current chapter ends."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "Books replace Songs. The Library now shows Genres, Artists, Albums and Books. You can still find individual songs through search, albums and genres.",
+          "Skip sizes. While a book plays, skip back 15 seconds or forward 30. The lock screen follows suit, and music stays at 15 either way.",
+          "Lock screen matches the app. Lock-screen and headphone skips now move 15 seconds, the same as the buttons in the app. Before, they moved 10.",
+          "Player layout. The back and forward buttons now sit at opposite ends of the player's second row.",
+          "Long times. Times over an hour now show hours, e.g. 9:43:41.",
+          "No shuffle for books. Books no longer offer Shuffle, since their parts only make sense in order.",
+          "Scan summary. The dashboard's scan summary now counts your audiobooks."
+        ]
+      },
+      {
+        "title": "Good to Know",
+        "items": [
+          "Audiobooks need the updated PearTune on your server as well as on your phone."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.7",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Share only part of your library. Tick the folders each person should hear, and everything else disappears for them. It applies while they are listening, and widening it back brings their favourites with it.",
+          "Sign out every other browser, from the dashboard.",
+          "Accept a new name from someone's device without moving it elsewhere."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "A device whose access was removed now says so, instead of looking like a network problem. It remembers while offline, stops retrying and reconnects by itself if you let it back in.",
+          "Dashboard changes reach a listening phone at once, with no reconnect.",
+          "Skipping a track stops your server converting music you skipped past.",
+          "Music one owner adds stops showing as an open request on everyone else's dashboard."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Renaming someone no longer changes the name their own phone shows.",
+          "A device moved to another person mid-song files its progress under the right one.",
+          "The \"Continue listening\" card no longer lingers after your session is restored."
+        ]
+      },
+      {
+        "title": "Security",
+        "items": [
+          "Your desktop dashboard now answers only your own computer. A website you had open could previously send it commands. Servers with a password, like Umbrel, were never exposed.",
+          "The app opens only web, email and payment links, and asks for the camera alone.",
+          "Your server's identity key and dashboard password are locked down on every read."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.6",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Like the song you're listening to straight from the player. The heart is on the player itself now, in both looks."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "The albums grid keeps loading as you scroll. No more \"Load more\" button.",
+          "Uses less memory while playing. The app now fetches music a little at a time instead of pulling a whole song ahead."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Music now pauses when your Bluetooth car or headset disconnects, or when you unplug wired headphones, instead of sometimes carrying on through the phone's speaker.",
+          "Your queue no longer disappears after a pause. If the connection to your library drops while the phone is locked, the queue is kept and comes back as soon as the library is reachable again.",
+          "Tapping Shuffle on an artist now really shuffles from the first song, so the list no longer runs out after a few tracks.",
+          "WMA files from a Jellyfin library now play, the same as from a folder library. (Needs the updated library host.)",
+          "Music folders that use shortcuts or symbolic links are now included in your library. (Needs the updated library host.)",
+          "On a Mac, \"Update now\" works again. Note for Mac users already on 1.0.2 or 1.0.3: install this version by hand once, and updates will apply themselves from then on."
+        ]
+      }
+    ]
+  }
+]

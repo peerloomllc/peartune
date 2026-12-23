@@ -10,7 +10,7 @@
 // the shell (shell:navState out, a 'back' event in); at the root the shell stops
 // swallowing the press and the OS closes the app.
 
-import { useEffect, useState, useRef } from 'react'
+import { Fragment, useEffect, useState, useRef } from 'react'
 import jsQR from 'jsqr'
 import QRCode from 'qrcode'
 import {
@@ -31,6 +31,8 @@ import { shouldShowNudge } from './donation'
 import { normalizeViewState, isDefaultView, sameViewState } from './viewstate'
 import { albumIdsOf, pendingDownloads, groupDownloadState, downloadPrompt, removePrompt } from './downloads'
 import { runScene, sceneOpens } from './screenshot'
+import { whatsNew, boldParts } from './whatsNew'
+import RELEASE_NOTES from '../../whats-new.json'
 
 // --- About + donation (suite config, shared across PeerLoom apps) ------------
 // INJECTED AT BUILD TIME from app.json, which is the one place the version is set (and the one
@@ -135,6 +137,7 @@ export default function App () {
   // be used. Only ever set on a device with NO library yet - a paired one pairs immediately.
   const [pendingLink, setPendingLink] = useState(null)
   const [donate, setDonate] = useState(false)
+  const [notes, setNotes] = useState(null) // the release notes to show after an update, or 'all' from About
   const [nudge, setNudge] = useState(false) // the after-two-weeks donation reminder
   const [reqComposer, setReqComposer] = useState(null) // music-request composer: { name } prefill, or null
   const [reqSupported, setReqSupported] = useState(true) // false = active host too old for requests
@@ -396,6 +399,13 @@ export default function App () {
         // Paired but not connected YET: the background connect is in flight, so show
         // a spinner rather than a verdict until it lands or fails.
         else if (s.host) setFirstConnect(true)
+
+        // After an update: what changed since the last version this phone saw. Before the
+        // first pairing it is a new install.
+        const used = !!(s.host || s.hosts?.length || s.settings?.userName)
+        const fresh = whatsNew(RELEASE_NOTES, { version: APP_VERSION, seen: s.settings?.whatsNewSeen || null, used })
+        if (fresh.sections) setNotes(fresh.sections)
+        else if (fresh.seen && fresh.seen !== s.settings?.whatsNewSeen) call('setSettings', { whatsNewSeen: fresh.seen }).catch(() => {})
 
         // The two-week donation nudge the siblings show. shouldShowNudge (src/ui/
         // donation.js) owns the rule; decided once here off init, not re-checked, so
@@ -1093,11 +1103,13 @@ export default function App () {
   // pop, and it only swallows the press when we do - otherwise the OS closes the
   // app, as it should at the root. A ref, because the 'back' listener registers
   // once and must still see the latest state.
+  // The notes wait for anything else that is open.
+  const showNotes = !!(notes && state.host && !(scanning || donate || ownerTour || reqComposer || ownerPair || confirming || menu || viewing || display || addingTo || naming || relayAsk || addingLibrary))
   const navRef = useRef({})
-  navRef.current = { scanning, donate, nudge, ownerTour, reqComposer, ownerPair, confirming, menu, viewing, display, addingTo, naming, relayAsk, speakerOpen, speedOpen, bookmarksOpen, chaptersOpen, lyricsOpen, sleepOpen, expanded, stack, tab, host: state.host, obPhase, obOwner, addingLibrary }
+  navRef.current = { showNotes, scanning, donate, nudge, ownerTour, reqComposer, ownerPair, confirming, menu, viewing, display, addingTo, naming, relayAsk, speakerOpen, speedOpen, bookmarksOpen, chaptersOpen, lyricsOpen, sleepOpen, expanded, stack, tab, host: state.host, obPhase, obOwner, addingLibrary }
 
   const canBack = !!(
-    scanning || donate || nudge || ownerTour || reqComposer || ownerPair || confirming || menu || viewing ||
+    showNotes || scanning || donate || nudge || ownerTour || reqComposer || ownerPair || confirming || menu || viewing ||
     display || addingTo || naming || relayAsk || speakerOpen || speedOpen || bookmarksOpen || chaptersOpen || lyricsOpen || sleepOpen ||
     expanded ||
     stack.length || tab !== 'library' ||
@@ -1136,6 +1148,7 @@ export default function App () {
     if (n.sleepOpen) return setSleepOpen(false)
     if (n.menu) return setMenu(null)
     if (n.donate) return setDonate(false)
+    if (n.showNotes) return setNotes(null)
     // Backing out of the nudge is a "maybe later" - it counts as answered, or it
     // would greet you again next launch. Same as tapping Maybe later.
     if (n.nudge) { call('setSettings', { donationNudgeShown: true }).catch(() => {}); return setNudge(false) }
@@ -3033,7 +3046,7 @@ export default function App () {
       />
     )
   } else if (tab === 'about') {
-    screen = <About onDonate={() => setDonate(true)} deviceKey={state.deviceKeyZ32 || state.deviceKey} />
+    screen = <About onDonate={() => setDonate(true)} onNotes={() => setNotes('all')} deviceKey={state.deviceKeyZ32 || state.deviceKey} />
   } else {
     screen = (
       <Library
@@ -3227,7 +3240,8 @@ export default function App () {
           onSent={() => loadRequests(true)}
           onClose={() => setReqComposer(null)} />
       )}
-      {nudge && (
+      {showNotes && <WhatsNew sections={notes === 'all' ? null : notes} onClose={() => setNotes(null)} />}
+      {nudge && !notes && (
         <DonationNudge
           // Whichever button they press, it is answered - the nudge is one-shot.
           onDonate={() => { call('setSettings', { donationNudgeShown: true }).catch(() => {}); setNudge(false); setDonate(true) }}
@@ -7615,7 +7629,7 @@ function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefre
 
 // --- about -------------------------------------------------------------------
 
-function About ({ onDonate, deviceKey }) {
+function About ({ onDonate, onNotes, deviceKey }) {
   const [open, setOpen] = useState(null)
   const toggle = (id) => { haptic('light'); setOpen(o => (o === id ? null : id)) }
   const [copied, setCopied] = useState(false)
@@ -7742,7 +7756,7 @@ function About ({ onDonate, deviceKey }) {
         </div>
       </Section>
 
-      <div className='version'>v{APP_VERSION}</div>
+      <div className='version'>v{APP_VERSION} · <button className='noteslink' onClick={() => { haptic('light'); onNotes() }}>What’s new</button></div>
     </div>
   )
 }
@@ -7818,6 +7832,40 @@ function RequestComposer ({ prefill, onClose, toast, onUnsupported, onSent }) {
           <button className='primary' onClick={send} disabled={busy || !name.trim()}>
             {busy ? 'Requesting…' : 'Request'}
           </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// What's new (../proposals/2026-12-22-whats-new.md in the suite folder): the notes since
+// the last version this phone saw, once after an update, and every version from About.
+// whats-new.json is written by scripts/release.sh, whatsNew.js decides what to show.
+function NoteSections ({ sections }) {
+  return sections.map(s => (
+    <Fragment key={s.title}>
+      <h3>{s.title}</h3>
+      <ul>
+        {s.items.map((item, i) => (
+          <li key={i}>{boldParts(item).map((p, j) => (p.bold ? <b key={j}>{p.text}</b> : p.text))}</li>
+        ))}
+      </ul>
+    </Fragment>
+  ))
+}
+
+function WhatsNew ({ sections, onClose }) {
+  // Seen once it is on screen.
+  useEffect(() => { call('setSettings', { whatsNewSeen: APP_VERSION }).catch(() => {}) }, [])
+  return (
+    <div className='sheetwrap' onClick={onClose}>
+      <div className='sheet notes' role='dialog' aria-label='What’s new in PearTune' onClick={e => e.stopPropagation()}>
+        <h1>What’s new in PearTune</h1>
+        {sections
+          ? <NoteSections sections={sections} />
+          : RELEASE_NOTES.map(e => <Fragment key={e.version}><h2>{e.version}</h2><NoteSections sections={e.sections} /></Fragment>)}
+        <div className='acts'>
+          <button className='primary wide' onClick={() => { haptic('light'); onClose() }}>OK</button>
         </div>
       </div>
     </div>

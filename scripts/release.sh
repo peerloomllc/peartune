@@ -1031,117 +1031,14 @@ if $PUBLISH_APP_STORE; then
   echo "    (iOS Bare bundle deferred to step 11 - it must be packed on macOS.)"
 fi
 
-# ---------------------------------------------------------------------------
-# 2. Native project preparation
-#
-# android/ is checked into this repo, so there is nothing to regenerate for the
-# Android build. The step still holds the slot: PearList and PearPetal gitignore
-# android/ and run `expo prebuild --clean` here. Keeping the number reserved is
-# what lets the pipeline checker tell "this app has no prebuild" apart from
-# "this app runs prebuild in the wrong place". See RELEASE-PIPELINE.md §2.
-#
-# ios/ is ALSO checked in (DECISIONS.md 2026-08-18), so it too needs nothing
-# regenerated in the normal case. The prebuild below is the recovery path for a
-# tree that is missing it, and only when the App Store is a destination. Without
-# --clean, on purpose: a --clean here would delete a working ios/Pods and force a
-# full CocoaPods install on every release.
-#
-# The consequence of committing it is that app.json's ios block does NOT reach the
-# archive on its own - prebuild does not run when ios/ is present. test/ios-version.test.js
-# is the gate that catches an app.json edit that was never prebuilt and committed.
-# ---------------------------------------------------------------------------
-echo "==> Native project: android/ and ios/ are checked in, no prebuild needed."
-if $PUBLISH_APP_STORE && [ ! -f "$XCODE_PROJECT" ]; then
-  echo "==> ios/ is missing — running expo prebuild -p ios..."
-  npx expo prebuild -p ios
-fi
-
-# ---------------------------------------------------------------------------
-# 3. Build signed release APK (and AAB if publishing to Google Play)
-#
-# Artifacts are named inline here rather than in a separate copy step, so this
-# app has no step 4 — the same shape as PearCircle. See RELEASE-PIPELINE.md §2.
-# ---------------------------------------------------------------------------
-APK_NAME=""
-APK_SIZE=""
-AAB_NAME=""
-AAB_SIZE=""
-
-# ABIs baked into the standalone APK (GitHub asset + Zapstore upload).
-#
-# zsp uploads the APK to cdn.zapstore.dev with a hardcoded 5-minute *total*
-# HTTP deadline (internal/blossom/client.go, newSecureHTTPClient(5*time.Minute))
-# and no flag or env var to raise it. A universal 4-ABI APK needs sustained
-# upstream to clear that deadline and otherwise dies mid-body with "context
-# deadline exceeded". x86/x86_64 are emulator-only, so ship arm64 alone.
-#
-# The AAB is deliberately NOT filtered -- Play splits per device, so carrying
-# every ABI there costs users nothing.
-APK_ABIS="${APK_ABIS:-arm64-v8a}"
-
-if $SKIP_ANDROID; then
-  echo "==> Skipping Android APK/AAB build (--skip-android)."
-else
-  echo "==> Building signed release APK (ABIs: $APK_ABIS)..."
-  (
-    export KEYSTORE_FILE KEY_ALIAS KEYSTORE_PASSWORD KEY_PASSWORD APP_VERSION APP_VERSION_CODE
-    cd android && ./gradlew assembleRelease -q -PreactNativeArchitectures="$APK_ABIS"
-  )
-
-  APK_NAME="${ARTIFACT_PREFIX}-${RELEASE_TAG}.apk"
-  cp android/app/build/outputs/apk/release/app-release.apk "$APK_NAME"
-  APK_SIZE=$(du -sh "$APK_NAME" | cut -f1)
-  echo "==> Built APK: $APK_NAME  ($APK_SIZE)"
-
-  if $PUBLISH_PLAY; then
-    echo "==> Building signed release AAB for Google Play..."
-    (
-      export KEYSTORE_FILE KEY_ALIAS KEYSTORE_PASSWORD KEY_PASSWORD APP_VERSION APP_VERSION_CODE
-      cd android && ./gradlew bundleRelease -q
-    )
-    AAB_NAME="${ARTIFACT_PREFIX}-${RELEASE_TAG}.aab"
-    cp android/app/build/outputs/bundle/release/app-release.aab "$AAB_NAME"
-    AAB_SIZE=$(du -sh "$AAB_NAME" | cut -f1)
-    echo "==> Built AAB: $AAB_NAME  ($AAB_SIZE)"
-  fi
-
-  # The APK must not be debug-signed. plugins/with-android-release-signing.js
-  # points buildTypes.release at the real keystore only when all four
-  # credentials resolve, and falls back to the debug keystore otherwise -- which
-  # is the right default for a local `assembleRelease` and completely wrong for
-  # a store upload. A debug-signed APK published once locks the app's identity
-  # to a throwaway key on both Play and Zapstore, permanently. So check.
-  if command -v apksigner &>/dev/null || \
-     ls -1 "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/apksigner >/dev/null 2>&1; then
-    _apksigner=$(command -v apksigner 2>/dev/null || \
-      ls -1 "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
-    if "$_apksigner" verify --print-certs "$APK_NAME" 2>/dev/null \
-         | grep -qi 'CN=Android Debug'; then
-      echo ""
-      echo "ERROR: $APK_NAME is signed with the ANDROID DEBUG keystore — refusing to continue."
-      echo "    Publishing this would permanently bind the app to a throwaway key."
-      echo "    The four credentials the gradle signingConfig needs are:"
-      echo "      KEYSTORE_FILE=$KEYSTORE_FILE"
-      echo "      KEY_ALIAS=$KEY_ALIAS"
-      echo "      KEYSTORE_PASSWORD / KEY_PASSWORD (from scripts/.env)"
-      echo "    Check the alias actually exists: keytool -list -keystore \"$KEYSTORE_FILE\""
-      exit 1
-    fi
-    echo "    Signature: release keystore ✓"
-  else
-    echo "    Warning: apksigner not found — could not confirm the APK is release-signed."
-  fi
-fi
-
-# ---------------------------------------------------------------------------
-# 4e. Generate .sha256 sidecars for the mobile artifacts
-# ---------------------------------------------------------------------------
-release_write_checksums
-
 fi # end NEEDS_BUILD
 
 # ---------------------------------------------------------------------------
-# 5. Generate release notes from git log / merge commits
+# 1b. Generate release notes from git log / merge commits (step 5 of the pipeline,
+# ahead of the builds)
+#
+# They are built into the app for its What's new pop-up: release_write_notes puts
+# them in whats-new.json, and the UI is bundled again to take them in.
 #
 # Strategy (no gh pr list needed):
 #   a) Find the commit that the previous vX.Y.Z tag points to.
@@ -1255,6 +1152,119 @@ PYEOF
     exit 1
   fi
 fi
+
+if $NEEDS_BUILD; then
+
+npm run build:ui
+
+# ---------------------------------------------------------------------------
+# 2. Native project preparation
+#
+# android/ is checked into this repo, so there is nothing to regenerate for the
+# Android build. The step still holds the slot: PearList and PearPetal gitignore
+# android/ and run `expo prebuild --clean` here. Keeping the number reserved is
+# what lets the pipeline checker tell "this app has no prebuild" apart from
+# "this app runs prebuild in the wrong place". See RELEASE-PIPELINE.md §2.
+#
+# ios/ is ALSO checked in (DECISIONS.md 2026-08-18), so it too needs nothing
+# regenerated in the normal case. The prebuild below is the recovery path for a
+# tree that is missing it, and only when the App Store is a destination. Without
+# --clean, on purpose: a --clean here would delete a working ios/Pods and force a
+# full CocoaPods install on every release.
+#
+# The consequence of committing it is that app.json's ios block does NOT reach the
+# archive on its own - prebuild does not run when ios/ is present. test/ios-version.test.js
+# is the gate that catches an app.json edit that was never prebuilt and committed.
+# ---------------------------------------------------------------------------
+echo "==> Native project: android/ and ios/ are checked in, no prebuild needed."
+if $PUBLISH_APP_STORE && [ ! -f "$XCODE_PROJECT" ]; then
+  echo "==> ios/ is missing — running expo prebuild -p ios..."
+  npx expo prebuild -p ios
+fi
+
+# ---------------------------------------------------------------------------
+# 3. Build signed release APK (and AAB if publishing to Google Play)
+#
+# Artifacts are named inline here rather than in a separate copy step, so this
+# app has no step 4 — the same shape as PearCircle. See RELEASE-PIPELINE.md §2.
+# ---------------------------------------------------------------------------
+APK_NAME=""
+APK_SIZE=""
+AAB_NAME=""
+AAB_SIZE=""
+
+# ABIs baked into the standalone APK (GitHub asset + Zapstore upload).
+#
+# zsp uploads the APK to cdn.zapstore.dev with a hardcoded 5-minute *total*
+# HTTP deadline (internal/blossom/client.go, newSecureHTTPClient(5*time.Minute))
+# and no flag or env var to raise it. A universal 4-ABI APK needs sustained
+# upstream to clear that deadline and otherwise dies mid-body with "context
+# deadline exceeded". x86/x86_64 are emulator-only, so ship arm64 alone.
+#
+# The AAB is deliberately NOT filtered -- Play splits per device, so carrying
+# every ABI there costs users nothing.
+APK_ABIS="${APK_ABIS:-arm64-v8a}"
+
+if $SKIP_ANDROID; then
+  echo "==> Skipping Android APK/AAB build (--skip-android)."
+else
+  echo "==> Building signed release APK (ABIs: $APK_ABIS)..."
+  (
+    export KEYSTORE_FILE KEY_ALIAS KEYSTORE_PASSWORD KEY_PASSWORD APP_VERSION APP_VERSION_CODE
+    cd android && ./gradlew assembleRelease -q -PreactNativeArchitectures="$APK_ABIS"
+  )
+
+  APK_NAME="${ARTIFACT_PREFIX}-${RELEASE_TAG}.apk"
+  cp android/app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+  APK_SIZE=$(du -sh "$APK_NAME" | cut -f1)
+  echo "==> Built APK: $APK_NAME  ($APK_SIZE)"
+
+  if $PUBLISH_PLAY; then
+    echo "==> Building signed release AAB for Google Play..."
+    (
+      export KEYSTORE_FILE KEY_ALIAS KEYSTORE_PASSWORD KEY_PASSWORD APP_VERSION APP_VERSION_CODE
+      cd android && ./gradlew bundleRelease -q
+    )
+    AAB_NAME="${ARTIFACT_PREFIX}-${RELEASE_TAG}.aab"
+    cp android/app/build/outputs/bundle/release/app-release.aab "$AAB_NAME"
+    AAB_SIZE=$(du -sh "$AAB_NAME" | cut -f1)
+    echo "==> Built AAB: $AAB_NAME  ($AAB_SIZE)"
+  fi
+
+  # The APK must not be debug-signed. plugins/with-android-release-signing.js
+  # points buildTypes.release at the real keystore only when all four
+  # credentials resolve, and falls back to the debug keystore otherwise -- which
+  # is the right default for a local `assembleRelease` and completely wrong for
+  # a store upload. A debug-signed APK published once locks the app's identity
+  # to a throwaway key on both Play and Zapstore, permanently. So check.
+  if command -v apksigner &>/dev/null || \
+     ls -1 "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/apksigner >/dev/null 2>&1; then
+    _apksigner=$(command -v apksigner 2>/dev/null || \
+      ls -1 "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+    if "$_apksigner" verify --print-certs "$APK_NAME" 2>/dev/null \
+         | grep -qi 'CN=Android Debug'; then
+      echo ""
+      echo "ERROR: $APK_NAME is signed with the ANDROID DEBUG keystore — refusing to continue."
+      echo "    Publishing this would permanently bind the app to a throwaway key."
+      echo "    The four credentials the gradle signingConfig needs are:"
+      echo "      KEYSTORE_FILE=$KEYSTORE_FILE"
+      echo "      KEY_ALIAS=$KEY_ALIAS"
+      echo "      KEYSTORE_PASSWORD / KEY_PASSWORD (from scripts/.env)"
+      echo "    Check the alias actually exists: keytool -list -keystore \"$KEYSTORE_FILE\""
+      exit 1
+    fi
+    echo "    Signature: release keystore ✓"
+  else
+    echo "    Warning: apksigner not found — could not confirm the APK is release-signed."
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# 4e. Generate .sha256 sidecars for the mobile artifacts
+# ---------------------------------------------------------------------------
+release_write_checksums
+
+fi # end NEEDS_BUILD
 
 # ---------------------------------------------------------------------------
 # 5b. Build the desktop tray-host installers
@@ -1632,6 +1642,7 @@ fi
 # ---------------------------------------------------------------------------
 _bump_paths=(
   app.json
+  whats-new.json
   # Bumped alongside app.json in step 0 and must land in the SAME commit as it -
   # the tag has to contain the version the desktop artifacts were named after, or
   # the tree at that tag disagrees with what was published.
