@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.1.16",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "After an update, PearTune now shows you what's new. You can read it again any time under About."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "On iPhone, PearTune now goes to sleep when you leave it with nothing playing, so iOS no longer closes it after half a minute.",
+          "Music you paused on your iPhone now carries on right away when you press play again, even minutes later."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.1.15",
     "sections": [
       {
@@ -187,35 +205,6 @@
           "Your desktop dashboard now answers only your own computer. A website you had open could previously send it commands. Servers with a password, like Umbrel, were never exposed.",
           "The app opens only web, email and payment links, and asks for the camera alone.",
           "Your server's identity key and dashboard password are locked down on every read."
-        ]
-      }
-    ]
-  },
-  {
-    "version": "1.0.6",
-    "sections": [
-      {
-        "title": "New features",
-        "items": [
-          "Like the song you're listening to straight from the player. The heart is on the player itself now, in both looks."
-        ]
-      },
-      {
-        "title": "Improvements",
-        "items": [
-          "The albums grid keeps loading as you scroll. No more \"Load more\" button.",
-          "Uses less memory while playing. The app now fetches music a little at a time instead of pulling a whole song ahead."
-        ]
-      },
-      {
-        "title": "Bug fixes",
-        "items": [
-          "Music now pauses when your Bluetooth car or headset disconnects, or when you unplug wired headphones, instead of sometimes carrying on through the phone's speaker.",
-          "Your queue no longer disappears after a pause. If the connection to your library drops while the phone is locked, the queue is kept and comes back as soon as the library is reachable again.",
-          "Tapping Shuffle on an artist now really shuffles from the first song, so the list no longer runs out after a few tracks.",
-          "WMA files from a Jellyfin library now play, the same as from a folder library. (Needs the updated library host.)",
-          "Music folders that use shortcuts or symbolic links are now included in your library. (Needs the updated library host.)",
-          "On a Mac, \"Update now\" works again. Note for Mac users already on 1.0.2 or 1.0.3: install this version by hand once, and updates will apply themselves from then on."
         ]
       }
     ]

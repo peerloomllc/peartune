@@ -16,7 +16,7 @@ services:
   # umbrelOS fills with the app password shown next to PearTune in the app list.
   # The host refuses to start on a non-loopback bind without it.
   app:
-    image: ghcr.io/peerloomllc/peartune-host:0.2.61@sha256:e679ea44836bef20a703f3afcd2d7a0cfcc725dad2fe0a6954f26b90e91817dc
+    image: ghcr.io/peerloomllc/peartune-host:0.2.62@sha256:6692d567d61ea8f9a8d806f35324f9a1e221902dd49bd40a33a39efcff83d711
     restart: on-failure
     stop_grace_period: 1m
     network_mode: host

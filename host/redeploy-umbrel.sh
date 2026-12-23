@@ -21,7 +21,7 @@ WIPE="${WIPE:-0}"   # 1 = clear the host data dir before starting (see header). 
 # NB: this is the REGISTRY manifest digest (skopeo inspect docker://… .Digest, or the first
 # RepoDigest after a pull) - NOT `podman inspect --format {{.Digest}}`, which is the local digest
 # and yields "manifest unknown" on pull.
-IMG='ghcr.io/peerloomllc/peartune-host:0.2.61@sha256:e679ea44836bef20a703f3afcd2d7a0cfcc725dad2fe0a6954f26b90e91817dc'
+IMG='ghcr.io/peerloomllc/peartune-host:0.2.62@sha256:6692d567d61ea8f9a8d806f35324f9a1e221902dd49bd40a33a39efcff83d711'
 
 DATA='/home/umbrel/peartune-data'                     # identity + grants (persisted)
 MUSIC_HOST='/home/umbrel/umbrel/home/Downloads'       # mounted at /library (ro); roots = /library/music,/library/downtify

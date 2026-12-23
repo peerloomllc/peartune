@@ -66,28 +66,11 @@ gallery:
   - https://peerloomllc.com/assets/gallery-peartune-2.jpg
   - https://peerloomllc.com/assets/gallery-peartune-3.jpg
 releaseNotes: |-
-  Improvements:
-  - Android Back now closes every open sheet (Display, Sleep timer, Speakers, Speed, Bookmarks, Chapters, Lyrics, Playlist picker and Relay prompt) instead of exiting the app or collapsing the player behind it.
-  - Skipping or scrubbing lower-bitrate tracks now stops the server from streaming the old audio right away, saving bandwidth.
-  - Unresponsive music servers now time out instead of stalling server startup indefinitely, and the server shuts down cleanly even while the dashboard is open.
-  Bug Fixes:
-  - Fixed casting to speakers failing on Subsonic, Navidrome, Jellyfin and Audiobookshelf libraries.
-  - Fixed a server crash when Home Assistant could not be reached during a voice command.
-  - Fixed removing a downloaded album breaking playback for those tracks after restarting the app.
-  - Fixed editing the queue breaking scrubbing on lower-bitrate tracks.
-  - Fixed stopping playback with the X button and tapping the same track in the Queue tab losing the mini-player and lock-screen controls.
-  - Fixed finished single-track albums and audiobooks staying stuck in Continue Listening.
-  - Fixed paused lower-bitrate tracks starting playback on their own after a brief connection drop.
-  - Fixed saved queues auto-playing on launch or library switch on iPhone.
-  - Fixed offline favorites, resume positions and play counts occasionally double-sending or dropping when reconnecting.
-  - Fixed switching libraries leaving old Artists, Genres or Books screens on display, and fixed pull-to-refresh on Genres reloading Albums instead.
-  - Fixed rapidly removing songs from a playlist bringing deleted songs back.
-  - Fixed the Download over cellular and Off-LAN relay toggles in Settings visually resetting when switching tabs.
-  - Fixed the dashboard Speakers Save button silently dropping the light-ring style and Home Assistant folder path.
-  - Fixed renamed devices on the dashboard missing the option to assign them to a new person, and fixed dashboard buttons staying disabled after a brief network error.
-  Security:
-  - Tightened Jellyfin item and artwork ID handling so requests cannot reach unintended server paths.
-  - Fixed multi-library offline checks so each library enforces its own access window independently.
+  New features
+  - After an update, PearTune now shows you what's new. You can read it again any time under About.
+  Improvements
+  - On iPhone, PearTune now goes to sleep when you leave it with nothing playing, so iOS no longer closes it after half a minute.
+  - Music you paused on your iPhone now carries on right away when you press play again, even minutes later.
 path: ""
 defaultUsername: ""
 # umbrelOS replaces defaultPassword with the derived value when this is set - it is the
