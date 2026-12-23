@@ -50,6 +50,7 @@
       "bundleIdentifier": "com.peartune",
       "supportsTablet": false,
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [
           "audio"
         ],
