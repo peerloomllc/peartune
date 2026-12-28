@@ -610,13 +610,9 @@ export default function App () {
         // track of the old library after a switch, this "end" is the cue to bring up the new
         // library's queue instead (unless a sleep-end-of-track is armed, which wins - stop).
         // On Android didJustFinish is ExoPlayer's STATE_ENDED: the WHOLE playlist ran out, in
-        // shuffle order too. The media-index test is for platforms whose finish fires per item
-        // - and it is wrong under shuffle both ways (the last-played index is random), which
-        // is why it only guards the non-Android side now that shuffle actually reaches the
-        // player (see play()).
-        const playlistEnded = Platform.OS === 'android'
-          ? s.didJustFinish
-          : (s.didJustFinish && indexRef.current >= queueRef.current.length - 1)
+        // shuffle order too. Our patched iOS player reports it the same way. (The index says
+        // nothing here: under shuffle the last track to play can be any of them.)
+        const playlistEnded = s.didJustFinish
         if (s.playing && !playlistEnded) ending.current = false
         if (playlistEnded) {
           if (!castMode.current) {
@@ -1375,8 +1371,7 @@ export default function App () {
           // Base FIRST: the rebuild emits statuses immediately, and they must already
           // read as base + 0, not as a jump back to zero.
           baseOffsetMs.current = target
-          px()?.setQueueSources(urls.map((uri: string) => ({ uri })))
-          px()?.seekToQueueIndex(at)
+          px()?.swapQueueSources(urls.map((uri: string) => ({ uri })), at)
           if (wasPlaying || forcePlay) p.play()
           else p.pause()
           return true
