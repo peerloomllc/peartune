@@ -37,6 +37,7 @@ const { createRebuildGate } = require('../worklet/rebuild-gate')
 const { pickAltCopy } = require('../worklet/failover')
 const merge = require('../worklet/merge')
 const catalog = require('../worklet/catalog')
+const { pickRandom } = require('../worklet/mix')
 const { coalesce, clientCall } = require('../worklet/outbox')
 const leaves = require('../worklet/leaves')
 const session = require('../worklet/session')
@@ -2732,6 +2733,28 @@ const methods = {
     await ensureConnected()
     const page = await mustClient().list({ type: 'tracks', cursor, limit, sort, order, kind })
     return { ...page, items: page.items.map(withArt) }
+  },
+
+  // Random songs from the whole library, books left out (GitHub #484). `exclude` is what is
+  // already queued; once that is everything, songs may come round again.
+  async randomTracks ({ limit = 50, libraryId, exclude = [] } = {}) {
+    let total, at
+    if (demoMode() || mergedMode()) {
+      const connected = connectedLibs()
+      const all = demoMode()
+        ? demoCatalog.tracks
+        : merge.filterByLibrary((await ensureIndex()).tracks, libraryId).filter((t) => (t.copies || []).some((c) => connected.has(c.libraryId)))
+      total = all.length
+      at = async (i) => all[i]
+    } else {
+      await ensureConnected()
+      const c = mustClient()
+      total = (await c.stats()).tracks
+      at = async (i) => (await c.list({ type: 'tracks', cursor: i, limit: 1, kind: 'music' })).items?.[0]
+    }
+    let items = await pickRandom({ total, limit, exclude, at })
+    if (!items.length && exclude.length) items = await pickRandom({ total, limit, exclude: exclude.slice(-1), at })
+    return { items: items.map(withBigArt) }
   },
 
   // Album browsing is the primary way in. A flat list of 1358 tracks is not a

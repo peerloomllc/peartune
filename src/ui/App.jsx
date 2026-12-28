@@ -234,6 +234,7 @@ export default function App () {
   // that lands is a grant existing.
   const [revoked, setRevoked] = useState(null)
   const [shuffle, setShuffle] = useState(false)
+  const [mixing, setMixing] = useState(false) // Shuffle library is fetching its first songs
   const [repeat, setRepeat] = useState(0) // 0 off, 1 one, 2 all
   const [sleep, setSleep] = useState(null) // sleep timer: { active, endOfTrack, deadline } from the shell
   const [sleepOpen, setSleepOpen] = useState(false) // the sleep-timer picker sheet
@@ -2497,6 +2498,27 @@ export default function App () {
     return call('play', { queue: toQueue(list), index })
   }
 
+  // Shuffle library (GitHub #484): start on random songs, and the shell keeps adding more.
+  // They arrive in random order, so the player's own shuffle stays off.
+  const shuffleLibrary = async () => {
+    if (mixing) return
+    haptic('light')
+    setMixing(true)
+    try {
+      const libraryId = merged?.merged && filter !== '_all' ? filter : null
+      const { items } = await call('randomTracks', { libraryId })
+      if (!items.length) return toast('No songs to shuffle', true)
+      setShuffle(false)
+      call('shuffle', { on: false })
+      call('play', { queue: toQueue(items), index: 0, mix: { libraryId } })
+    } catch (e) {
+      haptic('warn')
+      toast(e.message, true)
+    } finally {
+      setMixing(false)
+    }
+  }
+
   // "Play next": the same as Add to queue, except it lands right after the song
   // playing now. The shell does the work (it owns the queue); this only names it.
   const playNextTracks = (list) => {
@@ -3075,6 +3097,7 @@ export default function App () {
           return setBrowse('albums')
         }}
         onDisplay={() => { haptic('light'); setDisplay(true) }}
+        onShuffleLibrary={shuffleLibrary} mixing={mixing}
         onSearch={runSearch}
         onReconnect={reconnect}
         onRefresh={refresh}
@@ -3814,7 +3837,7 @@ function Library ({
   moreFailed,
   browse, query, results, now, error, onDismissError, albumsLoaded, reconnecting, firstConnect, revoked,
   favs, onFav, cont, onContinue, handoff, playing, onPlayHere,
-  onBrowse, onDisplay, onSearch, onReconnect, onRefresh, onMore, onMoreBooks,
+  onBrowse, onDisplay, onShuffleLibrary, mixing, onSearch, onReconnect, onRefresh, onMore, onMoreBooks,
   onOpenAlbum, onOpenArtist, onOpenGenre, onPlay, onLong, onRequest
 }) {
   // Bind the generic onFav(kind, item) to per-kind heart handlers for the leaves.
@@ -4097,16 +4120,28 @@ function Library ({
       </header>
 
       <div className='sticky'>
-        <div className='searchbar'>
-          <input
-            className='search'
-            value={query}
-            onChange={e => onSearch(e.target.value)}
-            placeholder={browse === 'books' ? 'Filter books' : browse === 'genres' ? 'Filter genres' : 'Search artists, albums, tracks'}
-          />
-          {query && (
-            <button className='searchclear' onClick={() => onSearch('')} aria-label='Clear search'>
-              <X size={15} weight='bold' />
+        <div className='searchrow'>
+          <div className='searchbar'>
+            <input
+              className='search'
+              value={query}
+              onChange={e => onSearch(e.target.value)}
+              placeholder={browse === 'books' ? 'Filter books' : browse === 'genres' ? 'Filter genres' : 'Search artists, albums, tracks'}
+            />
+            {query && (
+              <button className='searchclear' onClick={() => onSearch('')} aria-label='Clear search'>
+                <X size={15} weight='bold' />
+              </button>
+            )}
+          </div>
+          {!searching && (
+            <button
+              className='icon dens'
+              onClick={onShuffleLibrary}
+              disabled={mixing}
+              aria-label='Shuffle library'
+            >
+              <Shuffle size={20} weight='regular' />
             </button>
           )}
         </div>
