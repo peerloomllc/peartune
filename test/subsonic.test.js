@@ -251,6 +251,13 @@ test('_track remembers the Subsonic id so media.stream can map back', () => {
   assert.equal(a.songIds.get(t.id), 'song-42')
 })
 
+test('_track carries the genre, from the list when only that is sent', () => {
+  const a = make()
+  assert.equal(a._track({ id: 's', genre: 'Rock' }).genre, 'Rock')
+  assert.equal(a._track({ id: 's', genres: [{ name: 'Jazz' }, { name: 'Funk' }] }).genre, 'Jazz')
+  assert.equal(a._track({ id: 's' }).genre, null)
+})
+
 test('_track normalizes a sparse song without throwing', () => {
   const a = make()
   const t = a._track({ id: 's1' })

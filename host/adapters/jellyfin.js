@@ -66,7 +66,7 @@ function extOf (p) {
 // The fields Jellyfin will not send unless asked. `MediaSources` is the load-bearing
 // one: it carries the file SIZE, and the phone's loopback shim needs a content-length
 // before it will let ExoPlayer seek. Without it the player can only play forward.
-const TRACK_FIELDS = 'MediaSources,ParentId,ProductionYear,Path,DateCreated'
+const TRACK_FIELDS = 'MediaSources,ParentId,ProductionYear,Path,DateCreated,Genres'
 const ALBUM_FIELDS = 'ProductionYear,ChildCount,ParentId,DateCreated'
 
 // Canonical sort key -> Jellyfin SortBy. The default (no sort) track order stays what
@@ -233,6 +233,7 @@ class JellyfinAdapter {
       title: item.Name || 'Unknown',
       artist: item.Artists?.[0] || item.AlbumArtist || null,
       album: item.Album || null,
+      genre: item.Genres?.[0] || null, // Keep playing picks by it
       track: item.IndexNumber ?? null,
       disc: item.ParentIndexNumber ?? null,
       year: item.ProductionYear ?? null,
