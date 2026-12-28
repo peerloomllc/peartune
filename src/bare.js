@@ -2757,6 +2757,42 @@ const methods = {
     return { items: items.map(withBigArt) }
   },
 
+  // Keep playing (GitHub #484): songs of the same genre, then by the same artist, then anything.
+  async similarTracks ({ limit = 20, genre, artist, exclude = [] } = {}) {
+    const items = []
+    const skip = () => [...exclude, ...items.map((t) => t.id)]
+    const take = async (list, n = limit - items.length) =>
+      items.push(...await pickRandom({ total: list.length, limit: n, exclude: skip(), at: async (i) => list[i] }))
+
+    if (demoMode() || mergedMode()) {
+      const connected = connectedLibs()
+      const all = demoMode()
+        ? demoCatalog.tracks
+        : (await ensureIndex()).tracks.filter((t) => (t.copies || []).some((c) => connected.has(c.libraryId)))
+      if (genre) await take(all.filter((t) => merge.norm(t.genre) === merge.norm(genre)))
+      if (artist) await take(all.filter((t) => merge.norm(t.artist) === merge.norm(artist)))
+    } else {
+      await ensureConnected()
+      const c = mustClient()
+      for (const [type, name] of [['genre', genre], ['artist', artist]]) {
+        if (!name || items.length >= limit) continue
+        const found = (await c.list({ type: type + 's' })).items.find((x) => merge.norm(x.name) === merge.norm(name))
+        const it = found && await c.get({ id: found.id, type })
+        if (!it) continue
+        if (!it.albums?.length) { await take(it.tracks || []); continue }
+        // A few songs from each of several albums, without reading every album of a big genre.
+        const albums = await pickRandom({ total: it.albums.length, limit: 20, at: async (i) => it.albums[i] })
+        for (let i = 0; i < albums.length && items.length < limit; i += 5) {
+          const full = await Promise.all(albums.slice(i, i + 5).map((a) => c.get({ id: a.id, type: 'album' })))
+          await take(full.flatMap((a) => a?.tracks || []).filter((t) => type !== 'genre' || !t.genre || merge.norm(t.genre) === merge.norm(name)))
+        }
+      }
+    }
+    const out = items.map(withBigArt)
+    if (out.length < limit) out.push(...(await methods.randomTracks({ limit: limit - out.length, exclude: skip() })).items)
+    return { items: out }
+  },
+
   // Album browsing is the primary way in. A flat list of 1358 tracks is not a
   // music app, and Subsonic has no "all songs" call anyway - so the flat list
   // could only ever show the first page. Albums page properly.

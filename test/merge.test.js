@@ -99,6 +99,12 @@ test('buildIndex folds "The Radiohead" into "Radiohead" and recomputes albumCoun
   assert.deepEqual(radios[0].copies.map((c) => c.libraryId), ['libU', 'libM'])
 })
 
+test('buildIndex keeps the genre of a track, for Keep playing', () => {
+  const tracks = [{ id: 't1', title: 'A', artist: 'B', album: 'C', genre: 'Rock' }, { id: 't2', title: 'D', artist: 'B', album: 'C', track: 2 }]
+  const ix = M.buildIndex([{ libraryId: 'libA', tracks }])
+  assert.deepEqual(ix.tracks.map((t) => t.genre), ['Rock', null])
+})
+
 test('buildIndex merges genres case-insensitively', () => {
   const ix = M.buildIndex([umbrel, mac])
   assert.equal(ix.genres.filter((g) => M.norm(g.name) === 'rock').length, 1)
