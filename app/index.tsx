@@ -227,7 +227,9 @@ export default function App () {
   // (null = every library). See topUp.
   const mix = useRef<any>(null)
   const mixPlayed = useRef(0) // songs started since the last top-up
+  const keepPlaying = useRef(false) // Settings: add similar songs when the queue runs out
   const toppingUp = useRef(false)
+  const ending = useRef(false) // the end is reported until the next song really plays: act on it once
   // CAST MODE (proposal 2026-08-02). A Home Assistant speaker is the output, so this
   // player is the BRAIN but not the voice: it still owns the queue, the shuffle order,
   // the repeat mode and what "next" means, and every track change still announces itself
@@ -615,6 +617,7 @@ export default function App () {
         const playlistEnded = Platform.OS === 'android'
           ? s.didJustFinish
           : (s.didJustFinish && indexRef.current >= queueRef.current.length - 1)
+        if (s.playing && !playlistEnded) ending.current = false
         if (playlistEnded) {
           if (!castMode.current) {
             const left = leftTrackArgs(resumeSeen.current, true)
@@ -622,7 +625,7 @@ export default function App () {
           }
           resumeSeen.current = null
           lastResumeSave.current = 0
-          if (switchDrain.current && !sleepEndOfTrack.current) { finishDrain() } else { stop() }
+          if (switchDrain.current && !sleepEndOfTrack.current) { finishDrain() } else { playOnOrStop() }
           return
         }
 
@@ -878,6 +881,7 @@ export default function App () {
       announce(index)
       p.play()
       persistQueue(true)
+      topUp() // a one-song queue has no next track to do it from
     } catch (e: any) {
       if (seq !== playSeq.current) return
       // A revoked device lands here: the loopback stream broke because the P2P
@@ -923,20 +927,45 @@ export default function App () {
   // "Shuffle library" runs on a short queue and gets more random songs as it plays. The queue
   // is in random order already; with shuffle on as well its end cannot be seen coming, so
   // songs are added by how many have played.
-  async function topUp () {
+  //
+  // "Keep playing" does the same for any other queue of music, with songs like its last one.
+  // A shuffled queue gets them only when it has run out (`ended`).
+  async function topUp (ended = false) {
     mixPlayed.current++
-    if (!mix.current || repeatRef.current || switchDrain.current || toppingUp.current) return
-    const due = shuffleRef.current ? mixPlayed.current >= 10 : indexRef.current >= queueRef.current.length - 5
+    const q = queueRef.current
+    const from = mix.current
+    const last = q[shuffleRef.current ? indexRef.current : q.length - 1]
+    if (!from && (!keepPlaying.current || !last || last.kind === 'book')) return
+    if (repeatRef.current || switchDrain.current || toppingUp.current || sleepEndOfTrack.current || sleepEndOfChapter.current) return
+    const due = ended || (shuffleRef.current ? from && mixPlayed.current >= 10 : indexRef.current >= q.length - (from ? 5 : 2))
     if (!due) return
     toppingUp.current = true
     const seq = playSeq.current
     try {
-      const { items }: any = await call('randomTracks', { limit: 20, libraryId: mix.current.libraryId, exclude: queueRef.current.map((t: any) => t.id) })
-      if (seq !== playSeq.current || !mix.current || switchDrain.current || !items.length) return
+      const exclude = q.map((t: any) => t.id)
+      const { items }: any = from
+        ? await call('randomTracks', { limit: 20, libraryId: from.libraryId, exclude })
+        : await call('similarTracks', { limit: 20, genre: last.genre, artist: last.artist, exclude })
+      if (seq !== playSeq.current || mix.current !== from || (!from && !keepPlaying.current) || switchDrain.current || !items.length) return
       await enqueue({ queue: items })
       mixPlayed.current = 0
     } catch {} // offline: the next song tries again
     finally { toppingUp.current = false }
+  }
+
+  // The queue ran out with nothing added in time: shuffled, or offline until now. Add songs and
+  // go on, or stop.
+  async function playOnOrStop () {
+    if (ending.current) return
+    ending.current = true
+    const seq = playSeq.current
+    const n = queueRef.current.length
+    while (toppingUp.current) await new Promise((resolve) => setTimeout(resolve, 200))
+    if (queueRef.current.length === n && !castMode.current) await topUp(true)
+    if (seq !== playSeq.current) return
+    if (queueRef.current.length === n) { stop(); return }
+    px()?.seekToQueueIndex(n)
+    player.current?.play()
   }
 
   // "Play next": the same append as enqueue, then walk the new tracks up so they sit
@@ -1435,6 +1464,7 @@ export default function App () {
   // unpairing, emptying the queue by hand, or another device taking the session.
   function stop ({ forget = false }: { forget?: boolean } = {}) {
     playSeq.current++
+    ending.current = false
     switchDrain.current = null // a stop cancels any pending switch-drain
     castMode.current = false
     castEntity.current = null
@@ -1992,6 +2022,7 @@ export default function App () {
       enqueue: () => enqueue(msg.args),
       playNext: () => playNext(msg.args),
       gainMode: () => setGainMode(msg.args),
+      keepPlaying: () => { keepPlaying.current = !!msg.args.on; return { on: keepPlaying.current } },
 
       // The queue lives HERE (the shell hands it to ExoPlayer, and ExoPlayer owns
       // the shuffled order), so the UI has to ask for it rather than keep its own

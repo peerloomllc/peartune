@@ -39,7 +39,8 @@ test('the stops the user did not ask for keep the queue', () => {
   // The starve path and the end-of-playlist path must be plain stop() calls.
   assert.match(body('onStarved'), /\n    stop\(\)\n/, 'onStarved must not forget the queue')
   const ended = SHELL.slice(SHELL.indexOf('const playlistEnded ='), SHELL.indexOf('const playlistEnded =') + 650)
-  assert.match(ended, /else \{ stop\(\) \}/, 'the end of the playlist must not forget the queue')
+  assert.match(ended, /else \{ playOnOrStop\(\) \}/, 'the end of the playlist goes through playOnOrStop')
+  assert.match(body('playOnOrStop'), /\{ stop\(\); return \}/, 'the end of the playlist must not forget the queue')
 })
 
 test('the deliberate discards still forget it', () => {

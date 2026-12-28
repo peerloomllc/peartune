@@ -123,6 +123,7 @@ function mergeTracks (tracks) {
       title: p.title,
       artist: p.artist,
       album: p.album,
+      genre: p.genre || null, // Keep playing picks by it
       track: Number(p.track) || 0,
       year: Number(p.year) || 0,
       durationMs: Number(p.durationMs) || 0,

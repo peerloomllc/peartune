@@ -1098,6 +1098,15 @@ export default function App () {
     call('setSettings', { gainMode: m }).catch(() => {})
   }
 
+  // Keep playing (GitHub #484): the shell adds similar songs when the queue is about to end.
+  const keepPlaying = !!state.settings?.keepPlaying
+  useEffect(() => { call('keepPlaying', { on: keepPlaying }).catch(() => {}) }, [keepPlaying])
+  const toggleKeepPlaying = () => {
+    haptic('light')
+    setState(s => ({ ...s, settings: { ...(s.settings || {}), keepPlaying: !keepPlaying } }))
+    call('setSettings', { keepPlaying: !keepPlaying }).catch(() => {})
+  }
+
   // --- navigation ------------------------------------------------------------
   //
   // Android back, suite convention: tell the shell whether we have anything to
@@ -2453,7 +2462,9 @@ export default function App () {
     chapters: x.chapters ?? null,
     // Volume levelling (proposal 2026-09-21): the shell reads this at each track change.
     // Absent on an untagged track and on anything from a host too old to send it.
-    gain: x.gain ?? null
+    gain: x.gain ?? null,
+    // Keep playing picks similar songs by it. Only folder libraries send it.
+    genre: x.genre ?? null
   }))
 
   // Tapping a track queues the whole list behind it - which is what people mean
@@ -3057,6 +3068,7 @@ export default function App () {
         state={state} merged={merged} themePref={themePref} onTheme={changeTheme} onUnpair={unpair}
         ident={ident} onRefreshIdentity={loadIdentity} onSaveIdentity={saveIdentity} onSaveAvatar={saveAvatar} onQuality={changeQuality}
         gainMode={gainMode} onGainMode={changeGainMode}
+        keepPlaying={keepPlaying} onKeepPlaying={toggleKeepPlaying}
         onArtRefreshed={onArtRefreshed}
         skin={skin} onSkin={setSkinValue} showRecent={showRecent} onShowRecent={setShowRecentValue}
         onSwitchHost={switchLibrary} onRemoveHost={removeLibrary} onAddLibrary={openAddLibrary}
@@ -7159,7 +7171,7 @@ function OwnerPairSheet ({ link, toast, onClose }) {
   )
 }
 
-function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefreshIdentity, onSaveIdentity, onSaveAvatar, onArtRefreshed, onQuality, gainMode, onGainMode, skin, onSkin, showRecent, onShowRecent, onSwitchHost, onRemoveHost, onAddLibrary, onSetAlias, onSetRelayAudio, onDisableDemo, onToggleCellular, onToggleRelay }) {
+function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefreshIdentity, onSaveIdentity, onSaveAvatar, onArtRefreshed, onQuality, gainMode, onGainMode, keepPlaying, onKeepPlaying, skin, onSkin, showRecent, onShowRecent, onSwitchHost, onRemoveHost, onAddLibrary, onSetAlias, onSetRelayAudio, onDisableDemo, onToggleCellular, onToggleRelay }) {
   const quality = state.settings?.streamQuality || 'auto'
   const [dev, setDev] = useState(null)
   const [usr, setUsr] = useState(null)
@@ -7528,6 +7540,16 @@ function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefre
             onChange={onGainMode}
             ariaLabel='Even out the volume'
           />
+          <div className='row' style={{ marginTop: '.4rem' }}>
+            <div>
+              <div className='label'>Keep playing</div>
+              <div className='desc'>When the queue is about to end, add songs like the last one.</div>
+            </div>
+            <button
+              className={'toggle' + (keepPlaying ? ' on' : '')} role='switch' aria-checked={keepPlaying}
+              aria-label='Keep playing' onClick={onKeepPlaying}
+            />
+          </div>
           <div className='label' style={{ marginTop: '.9rem' }}>Offline storage</div>
           <div className='desc'>
             Tracks you play are kept on this phone so they play again with no connection;
