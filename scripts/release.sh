@@ -1895,6 +1895,8 @@ else
     --exclude='/*.apk' --exclude='/*.aab' --exclude='/*.AppImage' --exclude='/*.deb' --exclude='/*.exe' \
     --exclude='/*.dmg' --exclude='/*.ipa' --exclude='/*.sha256' --exclude='/*.blockmap' --exclude='/latest*.yml' \
     "$REPO_ROOT/" "${MAC_MINI}:${MAC_MINI_REPO_PATH}/"
+  # A patch removed here must not stay on the Mac.
+  rsync -az --delete --rsync-path=/opt/homebrew/bin/rsync "$REPO_ROOT/patches/" "${MAC_MINI}:${MAC_MINI_REPO_PATH}/patches/"
   echo "    Sync complete."
   echo ""
 
@@ -1908,6 +1910,10 @@ else
   # on PATH; the UTF-8 locale is what stops CocoaPods dying with "Unicode
   # Normalization not appropriate for ASCII-8BIT".
   _REMOTE_ENV='export PATH=/opt/homebrew/bin:$PATH LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8;'
+  # npm ci puts the current patches into fresh packages. CI=1 makes
+  # patch-package fail when a patch does not apply; without it, it exits 0.
+  echo "    Reinstalling packages on $MAC_MINI..."
+  ssh "$MAC_MINI" "$_REMOTE_ENV cd ${MAC_MINI_REPO_PATH} && CI=1 npm ci --no-audit --no-fund --loglevel=error"
   echo "    Rebuilding the UI + macOS-flavoured Bare bundle on $MAC_MINI..."
   ssh "$MAC_MINI" "$_REMOTE_ENV cd ${MAC_MINI_REPO_PATH} && npm run build:ui && npm run build:bare"
   echo ""
