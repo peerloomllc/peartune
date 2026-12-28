@@ -1,8 +1,8 @@
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
-index 49a53af..c71e170 100644
+index 49a53af..5ff40e8 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
-@@ -422,6 +422,123 @@ class AudioModule : Module() {
+@@ -422,6 +422,130 @@ class AudioModule : Module() {
          }
        }
  
@@ -28,6 +28,15 @@ index 49a53af..c71e170 100644
 +        }
 +      }
 +
++      Function("swapQueueSources") { player: AudioPlayer, sources: List<AudioSource>, index: Int ->
++        runOnMain {
++          val mediaSources = sources.mapNotNull { createMediaItem(it) }
++          if (index in mediaSources.indices) {
++            player.swapMediaSources(mediaSources, index)
++          }
++        }
++      }
++
 +      // "Add to queue": append WITHOUT disturbing what is playing. See
 +      // AudioPlayer.addMediaSources - it is addMediaSources, not setMediaSources,
 +      // precisely because re-handing the full playlist would restart the current
@@ -44,8 +53,7 @@ index 49a53af..c71e170 100644
 +      Function("seekToQueueIndex") { player: AudioPlayer, index: Int ->
 +        runOnMain {
 +          if (index >= 0 && index < player.ref.mediaItemCount) {
-+            player.ref.seekTo(index, 0L)
-+            player.currentQueueIndex = index
++            player.seekToQueueIndex(index)
 +          }
 +        }
 +      }
@@ -57,7 +65,7 @@ index 49a53af..c71e170 100644
 +      // buffering and break gapless across the seam.
 +      Function("setShuffle") { player: AudioPlayer, enabled: Boolean ->
 +        runOnMain {
-+          player.ref.shuffleModeEnabled = enabled
++          player.setShuffle(enabled)
 +        }
 +      }
 +
@@ -96,8 +104,7 @@ index 49a53af..c71e170 100644
 +        runOnMain {
 +          val n = player.ref.mediaItemCount
 +          if (from in 0 until n && to in 0 until n && from != to) {
-+            player.ref.moveMediaItem(from, to)
-+            player.currentQueueIndex = player.ref.currentMediaItemIndex
++            player.moveQueueItem(from, to)
 +          }
 +        }
 +      }
@@ -126,7 +133,7 @@ index 49a53af..c71e170 100644
        Function("setActiveForLockScreen") { ref: AudioPlayer, active: Boolean, metadata: Metadata?, options: AudioLockScreenOptions? ->
          runOnMain {
            ref.setActiveForLockScreen(active, metadata, options)
-@@ -434,6 +551,13 @@ class AudioModule : Module() {
+@@ -434,6 +558,13 @@ class AudioModule : Module() {
          }
        }
  
@@ -141,10 +148,18 @@ index 49a53af..c71e170 100644
          runOnMain {
            ref.clearLockScreenControls()
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-index 320062e..42bd029 100644
+index 320062e..1b4c581 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-@@ -32,7 +32,9 @@ import java.util.UUID
+@@ -13,6 +13,7 @@ import androidx.media3.common.Player
+ import androidx.media3.common.util.UnstableApi
+ import androidx.media3.exoplayer.ExoPlayer
+ import androidx.media3.exoplayer.source.MediaSource
++import androidx.media3.exoplayer.source.ShuffleOrder
+ import expo.modules.audio.service.AudioControlsService
+ import expo.modules.kotlin.AppContext
+ import expo.modules.kotlin.exception.Exceptions
+@@ -32,7 +33,9 @@ import java.util.UUID
  
  private const val PLAYBACK_STATUS_UPDATE = "playbackStatusUpdate"
  private const val AUDIO_SAMPLE_UPDATE = "audioSampleUpdate"
@@ -155,7 +170,7 @@ index 320062e..42bd029 100644
  
  @UnstableApi
  class AudioPlayer(
-@@ -44,12 +46,36 @@ class AudioPlayer(
+@@ -44,12 +47,36 @@ class AudioPlayer(
    ExoPlayer.Builder(context)
      .setLooper(context.mainLooper)
      .setAudioAttributes(AudioAttributes.DEFAULT, false)
@@ -192,7 +207,7 @@ index 320062e..42bd029 100644
    var preservesPitch = true
    var isPaused = false
    var isMuted = false
-@@ -59,6 +85,7 @@ class AudioPlayer(
+@@ -59,6 +86,7 @@ class AudioPlayer(
    // Lock screen controls
    var isActiveForLockScreen = false
    private var metadata: Metadata? = null
@@ -200,7 +215,7 @@ index 320062e..42bd029 100644
  
    private var playerScope = CoroutineScope(Dispatchers.Default)
    private var samplingEnabled = false
-@@ -100,12 +127,46 @@ class AudioPlayer(
+@@ -100,12 +128,118 @@ class AudioPlayer(
      startUpdating()
    }
  
@@ -217,6 +232,73 @@ index 320062e..42bd029 100644
 +    startUpdating()
 +  }
 +
++  // PearTune patch: the shuffled order, as playlist indexes. ExoPlayer's own order puts the
++  // current track anywhere in it, and the tracks before it never play.
++  private fun shuffledOrder(): List<Int> {
++    val timeline = ref.currentTimeline
++    val order = mutableListOf<Int>()
++    var i = timeline.getFirstWindowIndex(true)
++    while (i != C.INDEX_UNSET) {
++      order += i
++      i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
++    }
++    return order
++  }
++
++  private fun setShuffledOrder(order: List<Int>) {
++    ref.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
++  }
++
++  // The same tracks from new URLs (a scrub on a transcode), going on at `index`. Keeps the
++  // shuffled order, which setMediaSources throws away.
++  fun swapMediaSources(sources: List<MediaSource>, index: Int) {
++    val order = shuffledOrder()
++    ref.setMediaSources(sources, index, 0L)
++    if (ref.shuffleModeEnabled && order.size == sources.size) setShuffledOrder(order)
++    ref.prepare()
++    currentQueueIndex = index
++    startUpdating()
++  }
++
++  // The current track first, then every other track once.
++  fun setShuffle(enabled: Boolean) {
++    if (enabled && ref.mediaItemCount > 0) {
++      val current = ref.currentMediaItemIndex
++      setShuffledOrder(listOf(current) + (0 until ref.mediaItemCount).filter { it != current }.shuffled())
++    }
++    ref.shuffleModeEnabled = enabled
++  }
++
++  // Moving a track changes the indexes around it, so the shuffled order has to follow.
++  fun moveQueueItem(from: Int, to: Int) {
++    val order = shuffledOrder()
++    ref.moveMediaItem(from, to)
++    if (ref.shuffleModeEnabled) {
++      setShuffledOrder(order.map {
++        when {
++          it == from -> to
++          it in (from + 1)..to -> it - 1
++          it in to until from -> it + 1
++          else -> it
++        }
++      })
++    }
++    currentQueueIndex = ref.currentMediaItemIndex
++  }
++
++  // Jumping to a track while shuffled plays it next in the order, so the tracks in between
++  // still get their turn.
++  fun seekToQueueIndex(index: Int) {
++    val current = ref.currentMediaItemIndex
++    if (ref.shuffleModeEnabled && index != current) {
++      val order = shuffledOrder().filter { it != index }.toMutableList()
++      order.add(order.indexOf(current) + 1, index)
++      setShuffledOrder(order)
++    }
++    ref.seekTo(index, 0L)
++    currentQueueIndex = index
++  }
++
 +  // PearTune patch: APPEND to the playlist ("add to queue").
 +  //
 +  // addMediaSources, NOT setMediaSources: the whole point is that what is playing
@@ -228,7 +310,12 @@ index 320062e..42bd029 100644
 +  // playing, and prepare() on a live player is how you get an audible stutter.
 +  // ExoPlayer picks up appended items on its own.
 +  fun addMediaSources(sources: List<MediaSource>) {
++    val order = shuffledOrder()
++    val first = ref.mediaItemCount
 +    ref.addMediaSources(sources)
++    // ExoPlayer would drop them anywhere in the shuffled order, also before the current
++    // track, where they never play.
++    if (ref.shuffleModeEnabled) setShuffledOrder(order + (first until ref.mediaItemCount).shuffled())
 +    // A queue added to an EMPTY player still has to be told to get ready. This is
 +    // the "nothing is playing, add an album to the queue" case.
 +    if (ref.playbackState == androidx.media3.common.Player.STATE_IDLE) {
@@ -249,7 +336,7 @@ index 320062e..42bd029 100644
      }
    }
  
-@@ -117,11 +178,30 @@ class AudioPlayer(
+@@ -117,11 +251,30 @@ class AudioPlayer(
    }
  
    fun clearLockScreenControls() {
@@ -281,7 +368,7 @@ index 320062e..42bd029 100644
    private fun startUpdating() {
      updateJob?.cancel()
      updateJob = flow {
-@@ -144,6 +224,7 @@ class AudioPlayer(
+@@ -144,6 +297,7 @@ class AudioPlayer(
    private fun addPlayerListeners() = ref.addListener(object : Player.Listener {
      override fun onIsPlayingChanged(isPlaying: Boolean) {
        playing = isPlaying
@@ -289,7 +376,7 @@ index 320062e..42bd029 100644
        playerScope.launch {
          sendPlayerUpdate(mapOf("playing" to isPlaying))
        }
-@@ -163,6 +244,8 @@ class AudioPlayer(
+@@ -163,6 +317,8 @@ class AudioPlayer(
      }
  
      override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -298,7 +385,7 @@ index 320062e..42bd029 100644
        playerScope.launch {
          sendPlayerUpdate()
        }
-@@ -218,7 +301,10 @@ class AudioPlayer(
+@@ -218,7 +374,10 @@ class AudioPlayer(
        "isLoaded" to if (ref.playbackState == Player.STATE_ENDED) true else isLoaded,
        "playbackRate" to ref.playbackParameters.speed,
        "shouldCorrectPitch" to preservesPitch,
@@ -446,7 +533,7 @@ index 839aaef..b1c800e 100644
      }
      return super.onCustomCommand(session, controller, command, args)
 diff --git a/node_modules/expo-audio/ios/AudioModule.swift b/node_modules/expo-audio/ios/AudioModule.swift
-index 938f985..b99429c 100644
+index 938f985..530a39a 100644
 --- a/node_modules/expo-audio/ios/AudioModule.swift
 +++ b/node_modules/expo-audio/ios/AudioModule.swift
 @@ -89,7 +89,13 @@ public class AudioModule: Module {
@@ -464,7 +551,7 @@ index 938f985..b99429c 100644
          let player = AudioPlayer(avPlayer, interval: updateInterval)
          player.owningRegistry = self.registry
          player.keepAudioSessionActive = keepAudioSessionActive
-@@ -196,6 +202,42 @@ public class AudioModule: Module {
+@@ -196,6 +202,45 @@ public class AudioModule: Module {
          player.replaceCurrentSource(source: source)
        }
  
@@ -473,6 +560,9 @@ index 938f985..b99429c 100644
 +      // the logic lives in AudioPlayer's queue section.
 +      Function("setQueueSources") { (player, sources: [AudioSource]) in
 +        player.setQueueSources(sources)
++      }
++      Function("swapQueueSources") { (player, sources: [AudioSource], index: Int) in
++        player.swapQueueSources(sources, index: index)
 +      }
 +      Function("addQueueSources") { (player, sources: [AudioSource]) in
 +        player.addQueueSources(sources)
@@ -507,7 +597,7 @@ index 938f985..b99429c 100644
        Function("pause") { player in
          player.ref.pause()
          if !player.keepAudioSessionActive {
-@@ -217,6 +259,11 @@ public class AudioModule: Module {
+@@ -217,6 +262,11 @@ public class AudioModule: Module {
          player.setActiveForLockScreen(active, metadata: metadata, options: options)
        }
  
@@ -520,10 +610,10 @@ index 938f985..b99429c 100644
          if player.isActiveForLockScreen {
            player.metadata = metadata
 diff --git a/node_modules/expo-audio/ios/AudioPlayer.swift b/node_modules/expo-audio/ios/AudioPlayer.swift
-index 1dbce09..0e50050 100644
+index 1dbce09..fe510c9 100644
 --- a/node_modules/expo-audio/ios/AudioPlayer.swift
 +++ b/node_modules/expo-audio/ios/AudioPlayer.swift
-@@ -194,6 +194,152 @@ public class AudioPlayer: SharedRef<AVPlayer> {
+@@ -194,6 +194,178 @@ public class AudioPlayer: SharedRef<AVPlayer> {
      }
    }
  
@@ -545,28 +635,51 @@ index 1dbce09..0e50050 100644
 +  var currentQueueIndex = 0
 +  var queueRepeatMode = 0            // 0 off, 1 repeat-one, 2 repeat-all
 +  private var queueSources: [AudioSource] = []
-+  private var queueStartIndex = 0    // absolute index of the live queue's first item
++  // Queue indexes in the order they play: 0, 1, 2... or shuffled. currentQueueIndex is
++  // always an index into the queue as the app knows it, never a place in this order.
++  private var playOrder: [Int] = []
++  private var queueShuffled = false
 +  private var liveItems: [AVPlayerItem] = []
++  private var liveIndexes: [Int] = [] // the queue index of each live item
 +  private var queueItemObserver: AnyCancellable?
 +
 +  private var queuePlayer: AVQueuePlayer? { ref as? AVQueuePlayer }
++  private var orderPosition: Int { playOrder.firstIndex(of: currentQueueIndex) ?? 0 }
++
++  private func appendLive(_ indexes: ArraySlice<Int>) {
++    for i in indexes {
++      if let item = AudioUtils.createAVPlayerItem(from: queueSources[i]) {
++        liveItems.append(item)
++        liveIndexes.append(i)
++        queuePlayer?.insert(item, after: nil)
++      }
++    }
++  }
 +
 +  func setQueueSources(_ sources: [AudioSource]) {
 +    queueSources = sources
++    queueShuffled = false
++    playOrder = Array(sources.indices)
 +    rebuildQueue(from: 0, forcePlay: true)
++  }
++
++  // The same tracks from new URLs (a scrub on a transcode), going on at `index` in the
++  // same order.
++  func swapQueueSources(_ sources: [AudioSource], index: Int) {
++    guard sources.count == queueSources.count else { return }
++    queueSources = sources
++    rebuildQueue(from: index, forcePlay: true)
 +  }
 +
 +  // Append without disturbing what is playing (AVQueuePlayer.insert appends live).
 +  func addQueueSources(_ sources: [AudioSource]) {
 +    guard let qp = queuePlayer else { return }
 +    let wasEmpty = queueSources.isEmpty
++    let first = queueSources.count
 +    queueSources.append(contentsOf: sources)
-+    for s in sources {
-+      if let item = AudioUtils.createAVPlayerItem(from: s) {
-+        liveItems.append(item)
-+        qp.insert(item, after: nil)
-+      }
-+    }
++    let added = Array(first..<queueSources.count)
++    playOrder += queueShuffled ? added.shuffled() : added
++    appendLive(playOrder[first...])
 +    if wasEmpty {
 +      registerQueueObserver()
 +      addPlaybackEndNotification()
@@ -583,14 +696,9 @@ index 1dbce09..0e50050 100644
 +    let clamped = max(0, min(index, queueSources.count - 1))
 +    qp.removeAllItems()
 +    liveItems = []
-+    for i in clamped..<queueSources.count {
-+      if let item = AudioUtils.createAVPlayerItem(from: queueSources[i]) {
-+        liveItems.append(item)
-+        qp.insert(item, after: nil)
-+      }
-+    }
-+    queueStartIndex = clamped
++    liveIndexes = []
 +    currentQueueIndex = clamped
++    appendLive(playOrder[orderPosition...])
 +    registerQueueObserver()
 +    addPlaybackEndNotification()
 +    registerTimeObserver()
@@ -598,37 +706,39 @@ index 1dbce09..0e50050 100644
 +  }
 +
 +  func skipToNext() {
-+    guard currentQueueIndex < queueSources.count - 1 else { return }
++    guard orderPosition < playOrder.count - 1 else { return }
 +    queuePlayer?.advanceToNextItem()
 +    // currentQueueIndex follows via the currentItem observer.
 +  }
 +
 +  func skipToPrevious() {
 +    // Restart the current track unless near its start, then step back one.
-+    let target = (currentTime > 3.0 || currentQueueIndex == 0) ? currentQueueIndex : currentQueueIndex - 1
-+    rebuildQueue(from: target, forcePlay: true)
++    let pos = orderPosition
++    rebuildQueue(from: (currentTime > 3.0 || pos == 0) ? currentQueueIndex : playOrder[pos - 1], forcePlay: true)
 +  }
 +
 +  func seekToQueueIndex(_ index: Int) {
++    // Jumping to a track while shuffled plays it next in the order, so the tracks in
++    // between still get their turn.
++    if queueShuffled, index != currentQueueIndex, queueSources.indices.contains(index) {
++      playOrder.removeAll { $0 == index }
++      playOrder.insert(index, at: orderPosition + 1)
++    }
 +    rebuildQueue(from: index, forcePlay: true)
 +  }
 +
 +  func setQueueShuffle(_ enabled: Bool) {
-+    guard enabled, queueSources.count > currentQueueIndex + 1 else { return }
-+    let head = Array(queueSources[0...currentQueueIndex])
-+    var tail = Array(queueSources[(currentQueueIndex + 1)...])
-+    tail.shuffle()
-+    queueSources = head + tail
-+    // Replace only the queued tail so the current track keeps playing gaplessly.
-+    guard let qp = queuePlayer else { return }
++    guard enabled || queueShuffled else { return }
++    queueShuffled = enabled
++    // Shuffled: the current track first, then every other track once.
++    let all = Array(queueSources.indices)
++    playOrder = enabled ? [currentQueueIndex] + all.filter { $0 != currentQueueIndex }.shuffled() : all
++    // Replace only what comes after, so the current track keeps playing gaplessly.
++    guard let qp = queuePlayer, let current = qp.currentItem else { return }
 +    for item in qp.items().dropFirst() { qp.remove(item) }
-+    liveItems = liveItems.count > 0 ? Array(liveItems.prefix(1)) : []
-+    for s in tail {
-+      if let item = AudioUtils.createAVPlayerItem(from: s) {
-+        liveItems.append(item)
-+        qp.insert(item, after: nil)
-+      }
-+    }
++    liveItems = [current]
++    liveIndexes = [currentQueueIndex]
++    appendLive(playOrder[(orderPosition + 1)...])
 +  }
 +
 +  func setQueueRepeat(_ mode: Int) {
@@ -642,18 +752,24 @@ index 1dbce09..0e50050 100644
 +    let cur = currentQueueIndex
 +    let s = queueSources.remove(at: from)
 +    queueSources.insert(s, at: to)
-+    var newCur = cur
-+    if from == cur { newCur = to }
-+    else if from < cur && to >= cur { newCur = cur - 1 }
-+    else if from > cur && to <= cur { newCur = cur + 1 }
-+    rebuildQueue(from: newCur, forcePlay: ref.timeControlStatus == .playing)
++    func moved(_ i: Int) -> Int {
++      if i == from { return to }
++      if from < i && to >= i { return i - 1 }
++      if from > i && to <= i { return i + 1 }
++      return i
++    }
++    if queueShuffled { playOrder = playOrder.map(moved) }
++    rebuildQueue(from: moved(cur), forcePlay: ref.timeControlStatus == .playing)
 +  }
 +
 +  func removeQueueItem(at index: Int) {
 +    guard index >= 0, index < queueSources.count, queueSources.count > 1 else { return }
 +    let cur = currentQueueIndex
++    let pos = orderPosition
 +    queueSources.remove(at: index)
-+    let newCur = index < cur ? cur - 1 : min(cur, queueSources.count - 1)
++    playOrder = playOrder.filter { $0 != index }.map { $0 > index ? $0 - 1 : $0 }
++    // Removing the current track moves on to the one that plays after it.
++    let newCur = index == cur ? playOrder[min(pos, playOrder.count - 1)] : (index < cur ? cur - 1 : cur)
 +    rebuildQueue(from: newCur, forcePlay: ref.timeControlStatus == .playing)
 +  }
 +
@@ -664,7 +780,7 @@ index 1dbce09..0e50050 100644
 +    queueItemObserver = ref.publisher(for: \.currentItem)
 +      .sink { [weak self] item in
 +        guard let self, let item, let offset = self.liveItems.firstIndex(of: item) else { return }
-+        let idx = self.queueStartIndex + offset
++        let idx = self.liveIndexes[offset]
 +        if idx != self.currentQueueIndex {
 +          self.currentQueueIndex = idx
 +          self.addPlaybackEndNotification()   // re-arm end-of-queue detection on the new current item
@@ -676,7 +792,7 @@ index 1dbce09..0e50050 100644
    private func playerIsBuffering() -> Bool {
      if isPlaying {
        return false
-@@ -278,14 +424,31 @@ public class AudioPlayer: SharedRef<AVPlayer> {
+@@ -278,14 +450,31 @@ public class AudioPlayer: SharedRef<AVPlayer> {
        if self.isLooping {
          self.ref.seek(to: CMTime.zero)
          self.ref.play()
@@ -694,14 +810,14 @@ index 1dbce09..0e50050 100644
 +      // gapless advance AVQueuePlayer does itself (the currentItem observer moves the
 +      // index), so we do nothing. Only the LAST item ending is a real finish - unless
 +      // repeat is on.
-+      let isLastTrack = self.queueSources.isEmpty || self.currentQueueIndex >= self.queueSources.count - 1
++      let isLastTrack = self.queueSources.isEmpty || self.orderPosition >= self.playOrder.count - 1
 +      if self.queueRepeatMode == 1 && !self.queueSources.isEmpty {
 +        self.rebuildQueue(from: self.currentQueueIndex, forcePlay: true)   // repeat one
 +        return
 +      }
 +      if isLastTrack {
 +        if self.queueRepeatMode == 2 && !self.queueSources.isEmpty {
-+          self.rebuildQueue(from: 0, forcePlay: true)                      // repeat all
++          self.rebuildQueue(from: self.playOrder[0], forcePlay: true)                      // repeat all
 +        } else {
 +          self.updateStatus(with: [
 +            "playing": false,
@@ -715,7 +831,7 @@ index 1dbce09..0e50050 100644
      }
    }
  
-@@ -311,6 +474,7 @@ public class AudioPlayer: SharedRef<AVPlayer> {
+@@ -311,6 +500,7 @@ public class AudioPlayer: SharedRef<AVPlayer> {
    public override func sharedObjectWillRelease() {
      owningRegistry?.remove(self)
      cancellables.removeAll()
