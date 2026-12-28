@@ -592,6 +592,8 @@ button.scanbtn { display: inline-flex; align-items: center; justify-content: cen
   background: var(--color-surface-base);
   padding: .1rem 0 .45rem;
 }
+.searchrow { display: flex; align-items: center; gap: .4rem; }
+.searchrow .searchbar { flex: 1; min-width: 0; }
 .pickrow { display: flex; align-items: center; gap: .4rem; margin-top: .4rem; }
 /* min-width:0 lets the four-pill segment shrink instead of shoving the Display
    button onto a second line. */

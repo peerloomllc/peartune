@@ -223,6 +223,11 @@ export default function App () {
   // track ending on its own - only the latter should trip end-of-track sleep.
   const manualNav = useRef(0)
   const playSeq = useRef(0)
+  // Set while "Shuffle library" is playing: { libraryId } to keep adding random songs from
+  // (null = every library). See topUp.
+  const mix = useRef<any>(null)
+  const mixPlayed = useRef(0) // songs started since the last top-up
+  const toppingUp = useRef(false)
   // CAST MODE (proposal 2026-08-02). A Home Assistant speaker is the output, so this
   // player is the BRAIN but not the voice: it still owns the queue, the shuffle order,
   // the repeat mode and what "next" means, and every track change still announces itself
@@ -461,6 +466,7 @@ export default function App () {
           lastResumeSave.current = 0
           announce(i)
           persistQueue(true) // a track advanced - save the new index right away
+          topUp()
 
           // AND SEND IT TO THE SPEAKER FROM HERE (proposal 2026-08-02-cast-control-lives-
           // in-the-shell). This used to be the UI's job, off the back of play:started - but
@@ -826,6 +832,7 @@ export default function App () {
       positionMs: posRef.current,
       shuffle: shuffleRef.current,
       repeat: repeatRef.current,
+      mix: mix.current,
       // Mirrored to the host session so another device seeks to the right spot and its card
       // reads "Playing"/"Paused on <name>" honestly. Read live from the player so a forced
       // snapshot right after pause()/play() carries the state it just changed to.
@@ -833,7 +840,7 @@ export default function App () {
     }).then((r: any) => { if (r?.lostSession) onHandedOff() }).catch(() => {})
   }
 
-  async function play ({ queue, index = 0 }: any) {
+  async function play ({ queue, index = 0, mix: from = null }: any) {
     const seq = ++playSeq.current
     switchDrain.current = null // an explicit play cancels a pending switch-drain
     const q = Array.isArray(queue) ? queue : []
@@ -857,6 +864,8 @@ export default function App () {
       lastResumeSave.current = 0
       queueRef.current = q
       indexRef.current = index
+      mix.current = from
+      mixPlayed.current = 0
 
       const p = await ensurePlayer(urls, index)
       if (seq !== playSeq.current) return
@@ -893,12 +902,14 @@ export default function App () {
     // the user tapping a button that appears to do nothing.
     if (!player.current) return play({ queue: q, index: 0 })
 
+    const seq = playSeq.current
     try {
       const urls: string[] = []
       for (const t of q) {
         const { url }: any = await call('urlFor', { trackId: t.id })
         urls.push(url)
       }
+      if (seq !== playSeq.current) return // another queue took over meanwhile
       queueRef.current = [...queueRef.current, ...q]
       urlsRef.current = [...urlsRef.current, ...urls]
       px()?.addQueueSources(urls.map((uri) => ({ uri })))
@@ -907,6 +918,25 @@ export default function App () {
     } catch (e: any) {
       toWeb('play:error', { error: e?.message ?? String(e) })
     }
+  }
+
+  // "Shuffle library" runs on a short queue and gets more random songs as it plays. The queue
+  // is in random order already; with shuffle on as well its end cannot be seen coming, so
+  // songs are added by how many have played.
+  async function topUp () {
+    mixPlayed.current++
+    if (!mix.current || repeatRef.current || switchDrain.current || toppingUp.current) return
+    const due = shuffleRef.current ? mixPlayed.current >= 10 : indexRef.current >= queueRef.current.length - 5
+    if (!due) return
+    toppingUp.current = true
+    const seq = playSeq.current
+    try {
+      const { items }: any = await call('randomTracks', { limit: 20, libraryId: mix.current.libraryId, exclude: queueRef.current.map((t: any) => t.id) })
+      if (seq !== playSeq.current || !mix.current || switchDrain.current || !items.length) return
+      await enqueue({ queue: items })
+      mixPlayed.current = 0
+    } catch {} // offline: the next song tries again
+    finally { toppingUp.current = false }
   }
 
   // "Play next": the same append as enqueue, then walk the new tracks up so they sit
@@ -1006,6 +1036,7 @@ export default function App () {
     if (q.length <= 1) return { items: queueRef.current, index: indexRef.current }
     const keep = q[cur]
     if (!keep) { stop({ forget: true }); return { items: [], index: 0 } }
+    mix.current = null
     const keepUrl = urlsRef.current[cur]
     for (let i = q.length - 1; i > cur; i--) px()?.removeQueueItem(i)
     for (let i = cur - 1; i >= 0; i--) px()?.removeQueueItem(i)
@@ -1492,6 +1523,7 @@ export default function App () {
       queueRef.current = q
       indexRef.current = index
       shuffleRef.current = !!saved.shuffle
+      mix.current = saved.mix || null
       repeatRef.current = Number(saved.repeat) || 0
 
       const p = await ensurePlayer(urls, index)
@@ -1533,6 +1565,7 @@ export default function App () {
       queueRef.current = q
       indexRef.current = index
       shuffleRef.current = !!saved.shuffle
+      mix.current = saved.mix || null
       repeatRef.current = Number(saved.repeat) || 0
       const p = await ensurePlayer(urls, index)
       if (seq !== playSeq.current) return { ok: false }
@@ -1634,6 +1667,7 @@ export default function App () {
       queueRef.current = q
       indexRef.current = index
       shuffleRef.current = !!snap.shuffle
+      mix.current = null
       repeatRef.current = Number(snap.repeat) || 0
       const p = await ensurePlayer(urls, index)
       if (seq !== playSeq.current) return { ok: false }
