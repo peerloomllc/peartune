@@ -38,7 +38,7 @@
     "corestore": "^7.4.4",
     "hyperbee": "^2.24.2",
     "hypercore-crypto": "^3.6.1",
-    "hyperdht": "^6.20.3",
+    "hyperdht": "^6.35.1",
     "music-metadata": "^11.14.0",
     "protomux": "^3.10.1",
     "qrcode": "^1.5.4",
