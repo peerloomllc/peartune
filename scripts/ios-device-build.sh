@@ -74,7 +74,14 @@ if [ -z "${SKIP_SYNC:-}" ]; then
     --exclude '/*.apk' --exclude '/*.aab' --exclude '/*.AppImage' --exclude '/*.deb' --exclude '/*.exe' \
     --exclude '/*.dmg' --exclude '/*.ipa' --exclude '/*.sha256' --exclude '/*.blockmap' --exclude '/latest*.yml' \
     ./ "$MAC:$DEST/"
+  # A patch removed here must not stay on the Mac.
+  rsync -az --delete patches/ "$MAC:$DEST/patches/"
 fi
+
+# npm ci puts the current patches into fresh packages. CI=1 makes patch-package
+# fail when a patch does not apply; without it, it exits 0.
+say "reinstalling packages ON the Mac"
+ssh -o BatchMode=yes "$MAC" "$REMOTE_ENV cd ~/$DEST && CI=1 npm ci --no-audit --no-fund --loglevel=error"
 
 # build:bare MUST run on macOS. bare-pack --linked bakes the host addon suffix into the
 # bundle (.so on Linux, .dylib on macOS/iOS), so the committed bundle built on the dev
