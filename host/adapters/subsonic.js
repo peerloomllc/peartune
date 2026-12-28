@@ -211,6 +211,7 @@ class SubsonicAdapter {
       title: song.title || song.path || 'Unknown',
       artist: song.artist || null,
       album: song.album || null,
+      genre: song.genre || song.genres?.[0]?.name || null, // Keep playing picks by it
       track: song.track ?? null,
       year: song.year ?? null,
       durationMs: song.duration ? song.duration * 1000 : null,

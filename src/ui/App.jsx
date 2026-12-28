@@ -2463,7 +2463,7 @@ export default function App () {
     // Volume levelling (proposal 2026-09-21): the shell reads this at each track change.
     // Absent on an untagged track and on anything from a host too old to send it.
     gain: x.gain ?? null,
-    // Keep playing picks similar songs by it. Only folder libraries send it.
+    // Keep playing picks similar songs by it.
     genre: x.genre ?? null
   }))
 

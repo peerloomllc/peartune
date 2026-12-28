@@ -100,6 +100,13 @@ test('_track converts RunTimeTicks (100ns) to ms and reads size from MediaSource
   assert.equal(t.size, 4096)
 })
 
+test('_track carries the first genre', () => {
+  const a = make()
+  assert.equal(a._track({ Id: 'i', Genres: ['Jazz', 'Funk'] }).genre, 'Jazz')
+  assert.equal(a._track({ Id: 'i', Genres: [] }).genre, null)
+  assert.equal(a._track({ Id: 'i' }).genre, null)
+})
+
 test('a sparse item normalizes without throwing', () => {
   const a = make()
   const t = a._track({ Id: 'i' })
