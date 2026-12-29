@@ -2,6 +2,22 @@
 
 Append-only, newest on top. See Constitution §4.
 
+## 2026-12-29 - Linux updates ask for the password, and the phone's folder stays out of backups
+Tier: T3 for the updater, T2 for the backup rules. Approved by Tim on 2026-12-29.
+
+The .deb's "Update now" goes through pkexec with the system's own rule, so it asks for the
+computer's password. The package no longer ships a polkit rule and removes the earlier one
+on every install and update. Without a screen, or when the window is cancelled, nothing is
+installed and the dashboard offers the download. Accepted cost: a machine without a screen
+no longer updates itself from the button. A signed updater comes later and is shared by the
+suite.
+
+The phone's `peartune` folder (key, libraries, settings, cached music, downloads) is left
+out of iCloud Backup, Google backup and the direct move between Android phones. A library
+lets each phone in by its own key, so a new phone pairs as itself. Favorites and playlists
+are on the host and come back with the pairing. Downloads are fetched again. PearNote and
+PearCare still allow the direct move, PearTune does not (Tim).
+
 ## 2026-09-17 - The host runs on @peerloom/host
 Tier: T3 (the firewall, grant store, pairing and revoke path change implementation).
 Proposal `../proposals/2026-08-12-shared-host.md`, option C, approved 2026-08-12; plan

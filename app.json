@@ -95,6 +95,7 @@
       "./plugins/with-android-release-signing",
       "./plugins/with-android-version-from-env",
       "./plugins/with-android-debug-app-id",
+      "./plugins/with-android-backup-exclusion",
       "./plugins/with-localhost-cleartext",
       "./plugins/with-standalone-debug",
       "./plugins/with-webview-recovery",

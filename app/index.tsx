@@ -26,6 +26,7 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 import b4a from 'b4a'
 import { Asset } from 'expo-asset'
 import * as FileSystem from 'expo-file-system/legacy'
+import { excludeFromBackup } from '../modules/backup-exclusion'
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const bundle = require('../assets/bare-universal.bundle')
@@ -1735,6 +1736,10 @@ export default function App () {
       const docs = FileSystem.documentDirectory
       if (!docs) throw new Error('no documentDirectory - refusing to start the worklet on a relative data path')
       const dataDir = docs.replace('file://', '') + 'peartune'
+      // Keep the folder out of iCloud Backup (Android: plugins/with-android-backup-exclusion.js).
+      // Created here so the flag is set before anything is stored in it.
+      try { await FileSystem.makeDirectoryAsync(docs + 'peartune', { intermediates: true }) } catch {}
+      await excludeFromBackup(dataDir)
 
       const worklet = new Worklet()
       const asset = Asset.fromModule(bundle)
