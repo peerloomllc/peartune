@@ -102,3 +102,23 @@ test('the relay description matches a relay that actually ships', () => {
     assert.doesNotMatch(security, /falls back to a relay/i)
   }
 })
+
+test('the limits, accounts and signed updates named here are the ones in the code', () => {
+  const limit = read('host/stream-limit.js')
+  assert.match(security, /6 streams at a time, all devices together 40/)
+  assert.match(limit, /\b6\b/)
+  assert.match(limit, /\b40\b/)
+  assert.match(security, /at most 1000 rows/)
+  assert.match(read('host/media.js'), /LIST_MAX = 1000/)
+
+  assert.match(security, /runs only its own scripts/i)
+  assert.match(read('host/ui/server.js'), /frame-ancestors 'none'/)
+
+  assert.match(security, /umbrelOS's own user/)
+  assert.match(read('umbrel/docker-compose.yml'), /PEARTUNE_RUN_AS: "1000:1000"/)
+  assert.match(security, /NT SERVICE\\PearTuneHost/)
+  assert.match(read('desktop/installer/windows/installer.nsh'), /NT SERVICE\\/)
+
+  assert.match(security, /only when its checksum carries our signature/)
+  assert.match(read('host/update-apply.js'), /verifyFile/)
+})

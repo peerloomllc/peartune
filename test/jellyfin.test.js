@@ -298,7 +298,7 @@ test('suffix is the file EXTENSION when Jellyfin gives a path, not the container
   const a = make()
   const t = a._track({ Id: 'w', Name: 'Payback', Path: '/music/AC-DC/Payback.wma', MediaSources: [{ Size: 1, Container: 'asf', Path: '/music/AC-DC/Payback.wma' }] })
   assert.equal(t.suffix, 'wma')
-  assert.equal(t.path, '/music/AC-DC/Payback.wma', 'the path rides along for the shim\'s own fallbacks')
+  assert.equal(t.path, 'track.wma', 'phones up to 1.1.16 read the type from the end of the path')
 })
 
 test('a Windows path still yields the extension', () => {

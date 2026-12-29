@@ -12,6 +12,10 @@ module.exports = {
   // Link scheme for the pairing QR. Deliberately distinct from PearCircle's
   // `pear://pearcircle/...` and PearCal's `/join` so the parsers cross-reject.
   LINK_SCHEME: 'pear://peartune/pair',
+  // The same link as a web address, which phones open in PearTune only
+  // (peerloomllc.com/.well-known). Everything after `#` stays on the phone. The app reads
+  // both. The host still shows LINK_SCHEME, until phones that read only that are updated.
+  LINK_WEB: 'https://peerloomllc.com/peartune/pair',
   LINK_VERSION: 1,
 
   // A pairing session is open only while the operator has the dashboard open,

@@ -13,7 +13,15 @@
 
 const z32 = require('z32')
 const b4a = require('b4a')
-const { LINK_SCHEME, LINK_VERSION } = require('./constants')
+const { LINK_SCHEME, LINK_WEB, LINK_VERSION } = require('./constants')
+
+// The parameters of a PearTune pairing link in either form, or null when it is neither.
+function paramsOf (link) {
+  const s = link.trim()
+  if (s.startsWith(LINK_SCHEME + '?')) return s.slice(LINK_SCHEME.length + 1)
+  const m = s.startsWith(LINK_WEB) && /^\/?(?:\?([^#]*))?(?:#(.*))?$/.exec(s.slice(LINK_WEB.length))
+  return (m && (m[2] || m[1])) || null
+}
 
 function encodeLink ({ rv, hostKey, name, owner = false }) {
   const rvStr = typeof rv === 'string' ? rv : z32.encode(rv)
@@ -41,15 +49,11 @@ function encodeLink ({ rv, hostKey, name, owner = false }) {
 function parseLink (link) {
   if (typeof link !== 'string') throw new Error('link must be a string')
 
-  const trimmed = link.trim()
-  const qIndex = trimmed.indexOf('?')
-  if (qIndex === -1) throw new Error('invalid PearTune pairing link')
-
-  const base = trimmed.slice(0, qIndex)
-  if (base !== LINK_SCHEME) throw new Error('invalid PearTune pairing link')
+  const query = paramsOf(link)
+  if (!query) throw new Error('invalid PearTune pairing link')
 
   const params = new Map()
-  for (const pair of trimmed.slice(qIndex + 1).split('&')) {
+  for (const pair of query.split('&')) {
     if (!pair) continue
     const eq = pair.indexOf('=')
     if (eq === -1) continue
@@ -84,7 +88,7 @@ function parseLink (link) {
 // Convenience for the phone: does this look like ours at all? Used to route a
 // scanned QR to the right handler without throwing.
 function isPairLink (link) {
-  return typeof link === 'string' && link.trim().startsWith(LINK_SCHEME + '?')
+  return typeof link === 'string' && !!paramsOf(link)
 }
 
 module.exports = { encodeLink, parseLink, isPairLink, b4a }

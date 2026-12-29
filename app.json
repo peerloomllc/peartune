@@ -5,7 +5,7 @@
     "version": "1.1.16",
     "newArchEnabled": true,
     "orientation": "portrait",
-    "scheme": "pear",
+    "scheme": "peartune",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.peartune",
@@ -33,6 +33,21 @@
             "BROWSABLE",
             "DEFAULT"
           ]
+        },
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "peerloomllc.com",
+              "pathPrefix": "/peartune/pair"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ],
       "adaptiveIcon": {
@@ -48,6 +63,10 @@
     },
     "ios": {
       "bundleIdentifier": "com.peartune",
+      "scheme": "pear",
+      "associatedDomains": [
+        "applinks:peerloomllc.com"
+      ],
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,

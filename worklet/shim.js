@@ -52,6 +52,11 @@ const MAX_ART_SIZE = 1200
 // /art/_g<N>/... - the artwork generation, stripped before routing. See refreshArt.
 const ART_GEN_SEG = /^\/art\/_g\d+\//
 
+// A cover id out of the address, or null when its % escapes are broken.
+function decodeId (s) {
+  try { return decodeURIComponent(s) } catch { return null }
+}
+
 function artSize (url) {
   const s = ART_SIZE.exec(String(url))
   return Math.min(MAX_ART_SIZE, Number(s && s[1]) || DEFAULT_ART_SIZE)
@@ -69,10 +74,11 @@ function parseUrl (url = '') {
   // libraryId is z32, whose alphabet has no '_', so a generation can never be mistaken for the
   // merged form's library segment.
   const u = String(url).replace(ART_GEN_SEG, '/art/')
-  let m = ART_PATH2.exec(u)
-  if (m) return { kind: 'art', libraryId: m[1], id: decodeURIComponent(m[2]), size: artSize(u) }
-  m = ART_PATH1.exec(u)
-  if (m) return { kind: 'art', libraryId: null, id: decodeURIComponent(m[1]), size: artSize(u) }
+  let m = ART_PATH2.exec(u) || ART_PATH1.exec(u)
+  if (m) {
+    const id = decodeId(m[2] ?? m[1])
+    return id === null ? null : { kind: 'art', libraryId: m[2] === undefined ? null : m[1], id, size: artSize(u) }
+  }
   m = TRACK_PATH2.exec(u)
   if (m) return { kind: 'track', libraryId: m[1], id: m[2], timeOffsetMs: timeOffset(u) }
   m = TRACK_PATH1.exec(u)
@@ -125,6 +131,11 @@ function cacheWholeTrack ({ full, kind, size }) {
 function mimeFor (name = '') {
   const ext = String(name).split('.').pop().toLowerCase()
   return MIME[ext] || 'application/octet-stream'
+}
+
+// The type of a track row: from its suffix, or from the path or title when the host sent none.
+function mimeForTrack (t) {
+  return mimeFor(t.suffix ? 'a.' + t.suffix : (t.path || t.title || ''))
 }
 
 // Parse a Range header against a known total size. Returns { start, end, partial }, or
@@ -198,10 +209,10 @@ function createAudioShim ({ log = () => {}, defaultClient = async () => null, qu
     if (!t) return null
     // The suffix feeds the quality policy: an unplayable container (wma, aiff on
     // Android) must be transcoded no matter what the Settings choice says. The
-    // adapters report it directly; the path is the fallback for tracks indexed
-    // before suffix existed.
+    // adapters report it directly; the path is the fallback for a host that sends
+    // no suffix.
     const suffix = t.suffix || String(t.path || t.title || '').split('.').pop().toLowerCase()
-    const m = { size: t.size, mime: mimeFor(t.path || t.title), suffix, kind: t.kind || null }
+    const m = { size: t.size, mime: mimeForTrack(t), suffix, kind: t.kind || null }
     meta.set(trackId, m)
     return m
   }
@@ -726,4 +737,4 @@ function createAudioShim ({ log = () => {}, defaultClient = async () => null, qu
   }
 }
 
-module.exports = { createAudioShim, mimeFor, parseRange, cacheWholeTrack, BOOK_CACHE_MAX_BYTES, parseUrl, DEFAULT_ART_SIZE, STREAM_WINDOW }
+module.exports = { createAudioShim, mimeFor, mimeForTrack, parseRange, cacheWholeTrack, BOOK_CACHE_MAX_BYTES, parseUrl, DEFAULT_ART_SIZE, STREAM_WINDOW }

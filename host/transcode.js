@@ -46,8 +46,8 @@ function hasFfmpeg () {
 }
 
 // Spawn ffmpeg and hand back its stdout as the audio stream, or null if it could not
-// start. `input` is a file path (folder adapter) or a readable stream (an upstream
-// original being decoded locally).
+// start. `input` is a file path (folder adapter), an http address (local-source.js) or a
+// readable stream (an upstream original being decoded locally).
 //
 // -ss placement: BEFORE -i for a file (input seeking - keyframe-fast and exact enough
 // for audio). A piped input cannot be seeked, so ffmpeg decodes and discards up to the
@@ -58,16 +58,11 @@ function hasFfmpeg () {
 // leave ffmpeg chewing CPU on a Pi. Kill it when the reader is done or breaks; killing
 // also unblocks the upstream pipe, whose own error is swallowed - a dead consumer is
 // the expected way these end.
-// headers: for an http(s) input that needs them (an Audiobookshelf file behind a Bearer
-// token). ffmpeg takes them as one CRLF-joined option that must come before -i.
-function spawnTranscode (input, { format = 'mp3', bitrate, timeOffsetMs, headers, log = () => {} } = {}) {
+function spawnTranscode (input, { format = 'mp3', bitrate, timeOffsetMs, log = () => {} } = {}) {
   const spec = TRANSCODE[format] || TRANSCODE.mp3
   const ss = Math.max(0, Number(timeOffsetMs) || 0)
   const piped = typeof input !== 'string'
   const args = ['-hide_banner', '-loglevel', 'error']
-  if (!piped && headers && Object.keys(headers).length) {
-    args.push('-headers', Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join('\r\n') + '\r\n')
-  }
   if (ss > 0 && !piped) args.push('-ss', String(ss / 1000))
   args.push('-i', piped ? 'pipe:0' : input)
   if (ss > 0 && piped) args.push('-ss', String(ss / 1000))

@@ -52,6 +52,9 @@ const FULL_SORTS = {
   genres: { keys: ['name'], reversible: true }
 }
 
+// Every sort name above, so a request can be checked before it reaches an adapter.
+const SORT_KEYS = new Set([TRACK_CMP, ALBUM_CMP, ARTIST_CMP, GENRE_CMP].flatMap(Object.keys))
+
 // In-memory sort of `rows` by a canonical key. An unknown or absent key returns the
 // array UNCHANGED (the caller's default order), so no-sort is always a no-op. `desc`
 // negates the comparator rather than reversing the array, so equal rows keep their
@@ -63,4 +66,4 @@ function sortRows (rows, table, sort, order) {
   return [...rows].sort((a, b) => dir * base(a, b))
 }
 
-module.exports = { TRACK_CMP, ALBUM_CMP, ARTIST_CMP, GENRE_CMP, FULL_SORTS, sortRows, collator }
+module.exports = { TRACK_CMP, ALBUM_CMP, ARTIST_CMP, GENRE_CMP, FULL_SORTS, SORT_KEYS, sortRows, collator }

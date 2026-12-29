@@ -78,6 +78,11 @@ are not invertible and cannot be walked: an id the host does not know is simply 
 found, so there is no `../..` to attempt. The host's own filesystem layout is never
 sent to a phone.
 
+### One device cannot use up the host
+
+A device gets 6 streams at a time, all devices together 40 (`host/stream-limit.js`), and
+a list answer holds at most 1000 rows.
+
 ### A device can only ever speak about itself
 
 Everything a phone writes - its name, its photo, its favourites, its resume points, its
@@ -101,6 +106,25 @@ so it is treated as a control plane.
   dashboard, and DNS rebinding, where a page re-resolves its own name to 127.0.0.1 so
   the browser hands it the answers. A password-protected install is untouched by this
   check, because the cookie already covers both.
+- **It runs only its own scripts** and cannot be shown inside another page.
+
+## The account the host runs under
+
+- **Umbrel:** umbrelOS's own user, with the music folders mounted read-only.
+- **Windows:** the service has an account of its own, `NT SERVICE\PearTuneHost`. It can
+  read the music folders you picked and write its own data folder. Another folder needs
+  your approval, in the menu of the PearTune icon.
+- **Linux and Mac:** the user who installed it.
+- **Your own Docker setup:** whatever you give the container. `PEARTUNE_RUN_AS` makes it a
+  normal user.
+
+## Updates
+
+**Update now** installs a file only when its checksum carries our signature
+(`host/update-verify.js`). The key that makes the signature is not on GitHub. Without a
+valid signature nothing is installed and the dashboard offers the download page. Where an
+update needs more rights than the host has, the signature is checked again with those
+rights before the install starts.
 
 ## The phone app
 

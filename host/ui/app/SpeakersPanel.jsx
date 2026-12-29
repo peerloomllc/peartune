@@ -21,6 +21,7 @@ export function SpeakersPanel ({ toast }) {
   const [cfg, setCfg] = useState(null)
   const [speakers, setSpeakers] = useState([])
   const [castPort, setCastPort] = useState(0)
+  const [addrs, setAddrs] = useState({ now: '', all: [] })
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(null) // 'test' | 'save' | null
   const [dirty, setDirty] = useState(false)
@@ -45,6 +46,7 @@ export function SpeakersPanel ({ toast }) {
     if (force || !dirtyRef.current) setCfg(r.config)
     setSpeakers(r.speakers || [])
     if (r.castPort) setCastPort(r.castPort)
+    setAddrs({ now: r.castHost || '', all: r.castAddresses || [] })
   }
 
   useEffect(() => { load(true) }, [])
@@ -56,7 +58,7 @@ export function SpeakersPanel ({ toast }) {
     try {
       // An empty token field means "keep the stored one", the same rule the music
       // source panel uses for passwords - so it is only sent when actually typed.
-      const body = { enabled: cfg.enabled, baseUrl: cfg.baseUrl, ledStyle: cfg.ledStyle, haConfigDir: cfg.haConfigDir }
+      const body = { enabled: cfg.enabled, baseUrl: cfg.baseUrl, ledStyle: cfg.ledStyle, haConfigDir: cfg.haConfigDir, castAddress: cfg.castAddress }
       if (token) body.token = token
       const r = await api('/api/speakers', body)
       if (!r.ok) return notify('Could not save', r.error || 'unknown error')
@@ -232,6 +234,18 @@ export function SpeakersPanel ({ toast }) {
                 <strong>Security</strong> tab, scroll to <strong>Long-lived access
                 tokens</strong> and create one.
               </p>
+
+              {addrs.all.length > 1 && <>
+                <label>Address speakers use to reach this server</label>
+                <select value={cfg.castAddress || ''} onChange={e => set({ castAddress: e.target.value })}>
+                  <option value=''>Automatic{cfg.castAddress ? '' : ` (${addrs.now})`}</option>
+                  {addrs.all.map(a => <option key={a.address} value={a.address}>{a.address} ({a.name})</option>)}
+                </select>
+                <p className='hint'>
+                  Only change this if a speaker connects and stays silent. Pick the address
+                  on the same network as your speakers.
+                </p>
+              </>}
             </div>
 
             {cfg.problem && <div className='banner'>{cfg.problem}</div>}

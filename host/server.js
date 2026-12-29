@@ -42,6 +42,7 @@ const z32 = require('z32')
 const { LibraryHost, Grants, notifyOwners, createProtocol } = require('@peerloom/host')
 const { SCOPE } = require('@peerloom/host/constants')
 const { createMedia } = require('./media')
+const { StreamLimit } = require('./stream-limit')
 const { AvatarStore } = require('./avatars')
 const { Speakers, canWriteHaConfig } = require('./speakers')
 const { CastSessions } = require('./cast')
@@ -78,6 +79,8 @@ class PearTuneHost {
     // deviceKey -> { trackId, title, artist, playing, at }: what the DEVICE says it is playing from
     // us. In memory and short-lived on purpose - see NOWPLAYING_STALE_MS.
     this._nowPlaying = new Map()
+    // One count for the whole host: createMedia runs once per connection.
+    const streams = new StreamLimit({ log })
 
     this.host = new LibraryHost({
       protocol: PROTOCOL,
@@ -123,6 +126,7 @@ class PearTuneHost {
         onLeave: (deviceKey) => this.leaveDevice(deviceKey),
         // Every served track, per device: what THIS host is actually streaming right now.
         onStream: (deviceKey, trackId) => this._noteStreaming(deviceKey, trackId),
+        streams,
         // The phone's own statement of what it is playing from us (proposal 2026-07-28).
         onNowPlaying: (deviceKey, np) => this._noteNowPlaying(deviceKey, np),
         // identity.set can assign a person (a claim of a new name), so the live connection must
@@ -576,7 +580,12 @@ class PearTuneHost {
 
     const pkgDir = path.join(dir, 'packages')
     fs.mkdirSync(pkgDir, { recursive: true })
-    fs.writeFileSync(path.join(pkgDir, 'peartune.yaml'), yaml)
+    try {
+      fs.writeFileSync(path.join(pkgDir, 'peartune.yaml'), yaml)
+    } catch (e) {
+      if (e.code !== 'EACCES') throw e
+      throw new Error(`PearTune may not write to ${pkgDir}. Copy the file there yourself, or delete that folder if it is empty and try again.`)
+    }
 
     // The include is APPENDED only when packages are not already being loaded - never
     // rewritten, never reordered. Somebody else's configuration.yaml is not ours to tidy.
@@ -585,7 +594,16 @@ class PearTuneHost {
     const cfg = fs.readFileSync(cfgPath, 'utf8')
     if (!/^\s*packages:\s*!include_dir_named/m.test(cfg)) {
       fs.copyFileSync(cfgPath, cfgPath + '.peartune-backup')
-      fs.appendFileSync(cfgPath, '\n' + (include || '') + '\n')
+      const added = '\n' + (include || '') + '\n'
+      try {
+        fs.appendFileSync(cfgPath, added)
+      } catch (e) {
+        if (e.code !== 'EACCES') throw e
+        // Home Assistant's file belongs to its own user, the folder to ours (Umbrel). So a
+        // complete new file takes its place.
+        fs.writeFileSync(cfgPath + '.peartune-new', cfg + added, { mode: fs.statSync(cfgPath).mode })
+        fs.renameSync(cfgPath + '.peartune-new', cfgPath)
+      }
       addedInclude = true
     }
     this.log('speakers:ha-config-written', { dir, addedInclude })

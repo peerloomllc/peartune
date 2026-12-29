@@ -11,7 +11,7 @@
 // gate. The P2P host (HyperDHT) runs regardless of that bind, so phones pair and
 // stream over the internet exactly as on a server install.
 
-const { app, Tray, Menu, shell, dialog, nativeImage } = require('electron')
+const { app, Tray, Menu, shell, dialog, nativeImage, clipboard } = require('electron')
 const path = require('path')
 const net = require('net')
 const { installService, uninstallService, SERVICE_PLATFORMS } = require('./service')
@@ -168,6 +168,30 @@ function openDashboard () {
   shell.openExternal(DASH_URL)
 }
 
+// The Windows service runs as an account of its own, which may read only the folders it was
+// given. This gives it one more, that the person picks, as the person.
+async function letServiceRead () {
+  const { filePaths: [folder] } = await dialog.showOpenDialog({
+    title: 'Let PearTune read a folder',
+    buttonLabel: 'Let PearTune read it',
+    properties: ['openDirectory']
+  })
+  if (!folder) return
+  try {
+    require('./windows').allowRead(folder)
+  } catch (e) {
+    dialog.showErrorBox('PearTune was not given this folder',
+      `Windows would not change who may read ${folder}. A folder that belongs to you works.\n\n${String(e.stderr || e.message).trim()}`)
+    return
+  }
+  clipboard.writeText(folder)
+  dialog.showMessageBox({
+    title: 'PearTune',
+    message: 'PearTune may read this folder now',
+    detail: `${folder}\n\nIf it is new, add it in the dashboard under Music source. Its path is copied, so you can paste it there.`
+  })
+}
+
 function createTray () {
   // macOS menu bar icons are TEMPLATE images: pure black plus an alpha channel, which
   // macOS then renders white on a dark bar, black on a light one, and dims correctly
@@ -206,6 +230,7 @@ function refreshMenu () {
   // tell those apart will eventually quit expecting one and get the other.
   const ownership = serviceOwned
     ? [{ label: 'Host: running as a background service', enabled: false },
+        ...(process.platform === 'win32' ? [{ label: 'Let PearTune read a folder…', click: letServiceRead }] : []),
         { label: 'Stop the background service…', click: () => { uninstallService(); app.quit() } },
         { type: 'separator' }]
     : []

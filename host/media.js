@@ -15,7 +15,22 @@ const { ownerOf, serveFarewell } = require('@peerloom/host')
 const { ERR, SCOPE } = require('@peerloom/host/constants')
 const { REQUEST_KINDS, notifyOwners } = require('@peerloom/host')
 const { hasFfmpeg } = require('./transcode')
+const { StreamLimit } = require('./stream-limit')
 const { viewOf } = require('./visibility')
+const { SORT_KEYS } = require('./adapters/sort')
+
+// One page of a list or search. Phones ask for 200 at most and page through the rest.
+const LIST_MAX = 1000
+
+// What a phone may ask of a list or search: a page of up to LIST_MAX rows and a sort name
+// the adapters know. An unknown sort is dropped, which gives the default order.
+function listParams (params) {
+  const { limit, sort, ...rest } = params || {}
+  const n = Math.floor(Number(limit))
+  if (n > 0) rest.limit = Math.min(n, LIST_MAX)
+  if (SORT_KEYS.has(sort)) rest.sort = sort
+  return rest
+}
 
 // Methods that mutate. A readonly grant is refused HERE rather than at the adapter,
 // so a new mutating method cannot accidentally ship without a scope check.
@@ -42,7 +57,7 @@ const MUTATING = new Set([
 // answers both, through the `ping` and `openStream` hooks below.
 const METHODS = ['library.stats', 'library.list', 'library.get', 'library.search', 'identity.get', 'identity.set', 'identity.avatar', 'device.leave', 'fav.list', 'fav.set', 'count.bump', 'count.top', 'resume.get', 'resume.latest', 'bookmark.list', 'bookmark.add', 'bookmark.remove', 'resume.list', 'resume.set', 'playlist.list', 'playlist.get', 'playlist.create', 'playlist.rename', 'playlist.delete', 'playlist.add', 'playlist.setTracks', 'request.add', 'request.list', 'owner.claim', 'owner.devices', 'owner.pairStart', 'owner.pairStop', 'owner.pairState', 'owner.requests', 'owner.requestResolve', 'owner.revoke', 'request.delete', 'session.get', 'session.claim', 'session.set', 'speaker.list', 'speaker.play', 'speaker.stop', 'speaker.pause', 'speaker.resume', 'speaker.volume', 'speaker.state', 'art.get', 'nowplaying.set', 'lyrics.get']
 
-function createMedia ({ getAdapter, libraryName = null, grants = null, state = null, presence = null, avatars = null, onLeave = null, owner = null, speakers = null, onStream = null, onNowPlaying = null, onGrantChanged = null }) {
+function createMedia ({ getAdapter, libraryName = null, grants = null, state = null, presence = null, avatars = null, onLeave = null, owner = null, speakers = null, onStream = null, onNowPlaying = null, onGrantChanged = null, streams = new StreamLimit() }) {
   // CONFIRMED means the claim matches the person this device is actually assigned
   // to - not merely that SOME person is assigned.
   //
@@ -122,13 +137,13 @@ function createMedia ({ getAdapter, libraryName = null, grants = null, state = n
         return ctx.reply(await adapterFor().stats())
 
       case 'library.list':
-        return ctx.reply(await adapterFor().list(params || {}))
+        return ctx.reply(await adapterFor().list(listParams(params)))
 
       case 'library.get':
         return ctx.reply(await adapterFor().get(params || {}))
 
       case 'library.search':
-        return ctx.reply(await adapterFor().search(params || {}))
+        return ctx.reply(await adapterFor().search(listParams(params)))
 
       // --- identity (proposal 2026-07-14) ------------------------------------
       //
@@ -773,7 +788,8 @@ function createMedia ({ getAdapter, libraryName = null, grants = null, state = n
     // package answer 'no such item', which is not what PearTune phones have been sent.
     openStream: async (params, ctx) => {
       if (!params?.trackId) throw ctx.badParams('trackId required')
-      const stream = await viewOf(getAdapter(), ctx.grant).stream(params)
+      const stream = await streams.run(ctx.deviceKey, () => viewOf(getAdapter(), ctx.grant).stream(params))
+      if (stream === false) throw new ctx.MethodError(ERR.INTERNAL, 'the host is serving as many streams as it can')
       if (!stream) throw ctx.notFound('no such track')
       return stream
     },

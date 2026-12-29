@@ -28,6 +28,9 @@ services:
       PEARTUNE_PASSWORD: ${APP_PASSWORD}
       PEARTUNE_NAME: My Library
       PEARTUNE_DATA: /data
+      # Run as umbrelOS's own user instead of root. It owns the app data, the Downloads
+      # folder and the attached drives (host/docker-start.sh).
+      PEARTUNE_RUN_AS: "1000:1000"
       # Point PearTune at the Navidrome you already run on this box. Leave the URL
       # empty to serve a plain folder instead (mounted at /music below).
       PEARTUNE_NAVIDROME_URL: ${APP_PEARTUNE_NAVIDROME_URL:-}

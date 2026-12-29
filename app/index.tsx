@@ -306,7 +306,8 @@ export default function App () {
   // Only PearTune's own pairing links. Another app's pear:// URL (the suite shares the
   // scheme) must not be shoved into the pairing flow, and the parser the UI uses is
   // deliberately strict, so filter here rather than hand it a URL it will only reject.
-  const isPairLink = (u: any) => typeof u === 'string' && u.startsWith('pear://peartune/pair')
+  // The web form opens only PearTune (app.json, intentFilters and associatedDomains).
+  const isPairLink = (u: any) => typeof u === 'string' && /^(pear:\/\/peartune|https:\/\/peerloomllc\.com\/peartune)\/pair\b/.test(u)
   useEffect(() => {
     let cancelled = false
     // The COLD START case. getInitialURL resolves the URL the app was launched with;

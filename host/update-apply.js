@@ -6,13 +6,9 @@
 // deliberate - it is the part that decides whether we are about to execute the
 // right file, and it is the part that can be tested without a machine per platform.
 //
-// THE TRUST BOUNDARY is HTTPS to the official repo's releases plus the published
-// `.sha256` sidecar, which scripts/release.sh emits for every desktop artifact.
-// PearTune's artifacts are otherwise unsigned - and CANNOT be notarized on macOS,
-// because hardened runtime silently blocks HyperDHT's raw UDP and would break
-// same-network pairing (desktop/scripts/build-mac.sh). Signing the Windows and
-// Linux artifacts is future hardening, and is REQUIRED before any apply that is
-// not gated on an operator clicking a button.
+// THE TRUST BOUNDARY is our signature over the published `.sha256` (update-verify.js).
+// scripts/release.sh signs one for every desktop artifact. An update without a good
+// signature is refused, and the dashboard offers the download page instead.
 //
 // A LESSON FROM THE WINDOWS SERVICE SLICE, which is why verification here is by
 // digest of the file actually on disk rather than by "the download did not throw":
@@ -22,28 +18,8 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const crypto = require('crypto')
 
-class VerifyError extends Error {
-  constructor (msg) { super(msg); this.code = 'VERIFY_FAILED' }
-}
-
-// Pull the 64-hex digest out of a `<hex>  <filename>` shasum sidecar.
-function parseSha256Sidecar (text) {
-  if (typeof text !== 'string') return null
-  const m = text.trim().match(/\b([0-9a-f]{64})\b/i)
-  return m ? m[1].toLowerCase() : null
-}
-
-function sha256File (file) {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('sha256')
-    const s = fs.createReadStream(file)
-    s.on('error', reject)
-    s.on('data', (d) => hash.update(d))
-    s.on('end', () => resolve(hash.digest('hex')))
-  })
-}
+const { VerifyError, sha256File, verifyFile } = require('./update-verify')
 
 // Which asset does THIS machine need? The release carries every platform's, plus the
 // phone builds, so picking wrong means downloading a verified artifact that is
@@ -72,14 +48,15 @@ function selectAsset (assets, { platform = process.platform, arch = process.arch
   }
   if (!asset) return null
 
-  // The sidecar is a SEPARATE asset named "<artifact>.sha256". No sidecar, no
-  // apply - there would be nothing to verify against, and an unverified download
-  // is not something to execute.
-  const sha = list.find(a => a.name === asset.name + '.sha256')
+  // The sidecars are SEPARATE assets named "<artifact>.sha256" and
+  // "<artifact>.sha256.sig". Without both, no apply - there would be nothing to verify
+  // against, and an unverified download is not something to execute.
+  const urlOf = (name) => list.find(a => a.name === name)?.browser_download_url || null
   return {
     name: asset.name,
     url: asset.browser_download_url || null,
-    sha256Url: sha ? (sha.browser_download_url || null) : null
+    sha256Url: urlOf(asset.name + '.sha256'),
+    sigUrl: urlOf(asset.name + '.sha256.sig')
   }
 }
 
@@ -101,6 +78,7 @@ function planApply (update, assets, opts = {}) {
   if (!picked) throw new Error(`no asset for this platform (${opts.platform || process.platform}/${opts.arch || process.arch})`)
   if (!picked.url) throw new Error(`asset ${picked.name} has no download url`)
   if (!picked.sha256Url) throw new VerifyError(`asset ${picked.name} has no .sha256 sidecar - refusing to apply an unverifiable download`)
+  if (!picked.sigUrl) throw new VerifyError(`asset ${picked.name} is not signed - refusing to apply it`)
 
   // DOES THE ARTIFACT ACTUALLY CARRY THE VERSION WE ARE CLAIMING TO INSTALL?
   // selectAsset matches on SHAPE (/\.AppImage$/ and friends) and knows nothing
@@ -143,27 +121,24 @@ async function download (url, dest, { fetchImpl } = {}) {
   return dest
 }
 
-// Download the artifact and its sidecar, and prove the bytes on disk match. On any
-// mismatch the file is REMOVED - leaving a rejected artifact lying around invites
-// something later to pick it up.
-async function downloadAndVerify (plan, { workDir, fetchImpl } = {}) {
+// Download the artifact and its two sidecars, and prove the bytes on disk are what
+// PeerLoom signed. Otherwise the file is REMOVED - leaving a rejected artifact lying
+// around invites something later to pick it up. The sidecars stay beside the file: the
+// .deb helper and the Windows update task check them again before they install.
+async function downloadAndVerify (plan, { workDir, fetchImpl, signingKey } = {}) {
   const dir = workDir || fs.mkdtempSync(path.join(os.tmpdir(), 'peartune-update-'))
   const file = path.join(dir, plan.name)
 
   await download(plan.url, file, { fetchImpl })
 
-  const doFetch = fetchImpl || globalThis.fetch
-  const res = await doFetch(plan.sha256Url, { redirect: 'follow', headers: { 'user-agent': 'peartune-host' }, signal: AbortSignal.timeout(30000) })
-  if (!res.ok) throw new VerifyError(`sha256 sidecar http ${res.status}`)
-  const expected = parseSha256Sidecar(await res.text())
-  if (!expected) throw new VerifyError('unparseable sha256 sidecar')
-
-  const actual = await sha256File(file)
-  if (actual !== expected) {
+  try {
+    await download(plan.sha256Url, file + '.sha256', { fetchImpl })
+    await download(plan.sigUrl, file + '.sha256.sig', { fetchImpl })
+    return { file, digest: await verifyFile(file, { signingKey }), dir }
+  } catch (e) {
     try { await fs.promises.unlink(file) } catch {}
-    throw new VerifyError(`sha256 mismatch (expected ${expected.slice(0, 12)}…, got ${actual.slice(0, 12)}…)`)
+    throw e
   }
-  return { file, digest: actual, dir }
 }
 
 // ---------------------------------------------------------------------------
@@ -172,6 +147,9 @@ async function downloadAndVerify (plan, { workDir, fetchImpl } = {}) {
 
 const UNIT = 'peartune-host.service'
 const WIN_SERVICE = 'PearTuneHost'
+// The one task the Windows service may start. It runs as SYSTEM, checks our signature
+// again and installs. Registered by desktop/src/main/windows.js.
+const WIN_UPDATE_TASK = 'PearTuneUpdate'
 // The macOS daemon, mirroring desktop/src/main/service.js (the source of truth for
 // installing it). World-readable, root-owned, so a check for it needs no privilege.
 const MAC_DAEMON_PLIST = '/Library/LaunchDaemons/com.peerloom.peartune.plist'
@@ -286,7 +264,25 @@ const APPLIERS = {
   // tree on stop, and the installer STOPS THE SERVICE - so a child would be killed
   // half-way through replacing files. Win32_Process.Create re-parents it under
   // WmiPrvSE, which is the seeder's trick and the reason it works there.
-  windows: async ({ file, exec }) => {
+  //
+  // THE SERVICE ITSELF MAY NOT INSTALL ANYTHING: its account can only read the program
+  // folder. It puts the setup and its two sidecars where the update task looks for them
+  // and starts that task. No task means PearTune sits outside Program Files or the setup
+  // could not register it, and the operator gets the download.
+  windows: async ({ file, supervisor, exec, updateDir }) => {
+    if (supervisor === 'windows-service') {
+      const dir = updateDir || path.join(process.env.ProgramData, 'PearTune', 'update')
+      try {
+        for (const old of await fs.promises.readdir(dir)) await fs.promises.rm(path.join(dir, old), { recursive: true })
+        for (const f of [file, file + '.sha256', file + '.sha256.sig']) {
+          await fs.promises.copyFile(f, path.join(dir, path.basename(f)))
+        }
+        await exec(['schtasks.exe', '/Run', '/TN', WIN_UPDATE_TASK])
+      } catch (e) {
+        throw new NeedsManualError(`the update task could not be started: ${e.message}`)
+      }
+      return { restarted: true, via: 'task' }
+    }
     const cmd = `"${file}" /S`.replace(/'/g, "''")
     await exec(['powershell', '-NoProfile', '-NonInteractive', '-Command',
       `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='${cmd}'} | Out-Null`])
@@ -362,8 +358,8 @@ const APPLIERS = {
 
   // The systemd USER service is unprivileged and `dpkg -i` needs root, so this is
   // the one path that crosses a privilege line. The .deb installs a root-owned
-  // helper, and pkexec asks for the computer's password before it runs it. The digest
-  // is passed across and checked again there.
+  // helper, and pkexec asks for the computer's password before it runs it. The helper
+  // checks our signature again on copies only root can change.
   //
   // A missing helper is an OLD BUILD, not an error: it throws NEEDS_MANUAL and the
   // operator gets the verified download, exactly as before this feature existed.
@@ -387,11 +383,11 @@ const APPLIERS = {
   }
 }
 
-async function applyUpdate (plan, { file, digest, supervisor, target = process.env.APPIMAGE, exec, user, helperPath, mountDir, fsImpl, log = () => {} } = {}) {
+async function applyUpdate (plan, { file, digest, supervisor, target = process.env.APPIMAGE, exec, user, helperPath, mountDir, updateDir, fsImpl, log = () => {} } = {}) {
   const applier = APPLIERS[plan.applier]
   if (!applier) throw new NeedsManualError(`no applier for ${plan.applier}`)
   log('update:applying', { version: plan.version, via: plan.applier })
-  const r = await applier({ file, digest, target, supervisor, exec, user, helperPath, mountDir, fsImpl })
+  const r = await applier({ file, digest, target, supervisor, exec, user, helperPath, mountDir, updateDir, fsImpl })
   return { ...r, applier: plan.applier, version: plan.version }
 }
 
@@ -425,7 +421,7 @@ function defaultExec (argv) {
 class UpdateApplier {
   // fsImpl is injectable for the same reason exec is: detectSupervisor asks whether the
   // macOS daemon plist exists, and a test must be able to answer that without one.
-  constructor ({ getUpdate, platform = process.platform, arch = process.arch, target = process.env.APPIMAGE, exec = defaultExec, fetchImpl, fsImpl = fs, onRelaunch = null, log = () => {} } = {}) {
+  constructor ({ getUpdate, platform = process.platform, arch = process.arch, target = process.env.APPIMAGE, exec = defaultExec, fetchImpl, fsImpl = fs, signingKey, onRelaunch = null, log = () => {} } = {}) {
     this._getUpdate = getUpdate
     this._platform = platform
     this._arch = arch
@@ -433,6 +429,7 @@ class UpdateApplier {
     this._exec = exec
     this._fetchImpl = fetchImpl
     this._fs = fsImpl
+    this._signingKey = signingKey // only a test passes one
     this._onRelaunch = onRelaunch
     this._log = log
     this._state = { status: 'idle' }
@@ -459,7 +456,7 @@ class UpdateApplier {
     let dlDir = null
     try {
       const plan = planApply(update, update.assets, { platform: this._platform, arch: this._arch, appImage: this._target })
-      const { file, digest, dir } = await downloadAndVerify(plan, { fetchImpl: this._fetchImpl })
+      const { file, digest, dir } = await downloadAndVerify(plan, { fetchImpl: this._fetchImpl, signingKey: this._signingKey })
       dlDir = dir
       this._log('update:verified', { version: plan.version, digest: digest.slice(0, 12) })
 
@@ -469,8 +466,8 @@ class UpdateApplier {
       // Windows (the installer knows where it lives).
       const target = this._platform === 'darwin' ? macAppRoot(process.execPath) : this._target
       const r = await applyUpdate(plan, { file, digest, supervisor, target, exec: this._exec, log: this._log })
-      // Windows launches an async installer from dlDir; every other applier already copied/installed it.
-      if (plan.applier !== 'windows' && dlDir) {
+      // Without the service, Windows launches an async installer from dlDir; every other applier already copied/installed it.
+      if (r.via !== 'installer' && dlDir) {
         try { fs.rmSync(dlDir, { recursive: true, force: true }) } catch {}
         dlDir = null
       }
@@ -511,7 +508,7 @@ class UpdateApplier {
 
 module.exports = {
   VerifyError, NeedsManualError, UpdateApplier, defaultExec, selectAsset, versionInName, planApply, downloadAndVerify,
-  download, sha256File, parseSha256Sidecar, detectSupervisor, applyUpdate, APPLIERS, UNIT, WIN_SERVICE, DEB_HELPER,
+  download, sha256File, detectSupervisor, applyUpdate, APPLIERS, UNIT, WIN_SERVICE, WIN_UPDATE_TASK, DEB_HELPER,
   MAC_DAEMON_PLIST, MAC_HOST_ARGV,
   parseCodesignTeam, macAppRoot, APPLE_TEAM_ID
 }

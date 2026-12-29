@@ -172,18 +172,21 @@ names = {a.get('name'): a.get('browser_download_url') for a in json.load(sys.std
 for n, url in names.items():
     k = kind(n)
     if k and k not in built and names.get(n + '.sha256'):
-        print(url + ' ' + names[n + '.sha256'])
+        print(url + ' ' + names[n + '.sha256'] + ' ' + (names.get(n + '.sha256.sig') or ''))
 " 2>/dev/null) || return 0
   [ -z "$pairs" ] && return 0
   mkdir -p "$dest"
-  local url sum name
-  while read -r url sum; do
+  local url sum sig name
+  while read -r url sum sig; do
     name=$(basename "$url")
     curl -sfL -o "$dest/$name" "$url" || continue
     curl -sfL -o "$dest/$name.sha256" "$sum" || continue
     ( cd "$dest" && sha256sum -c --status "$name.sha256" ) || continue
     printf '%s\n%s\n' "$dest/$name" "$dest/$name.sha256"
+    # Releases from before signed updates have none.
+    [ -n "$sig" ] && curl -sfL -o "$dest/$name.sha256.sig" "$sig" && printf '%s\n' "$dest/$name.sha256.sig"
   done <<< "$pairs"
+  return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -1524,10 +1527,12 @@ for _artifact in "${DESKTOP_ARTIFACTS[@]:-}"; do
   [ -z "$_artifact" ] && continue
   [ -f "$_artifact" ] || continue
   case "$_artifact" in
-    *.sha256|*.blockmap|*.yml|*.yaml) continue ;;   # sidecars and update manifests
+    *.sha256|*.sig|*.blockmap|*.yml|*.yaml) continue ;;   # sidecars and update manifests
   esac
-  [ -f "${_artifact}.sha256" ] && continue          # the builder already made one
+  # Always from the file as it is now: the signature below vouches for this checksum.
   ( cd "$(dirname "$_artifact")" && sha256sum "$(basename "$_artifact")" > "$(basename "$_artifact").sha256" )
+  # PearTune installs an update only with this signature (host/update-verify.js).
+  release_sign_checksum "$_artifact"
   echo "    sha256  $(cut -d' ' -f1 < "${_artifact}.sha256")  $(basename "$_artifact")"
 done
 
@@ -1723,6 +1728,7 @@ fi
 for _d in "${DESKTOP_ARTIFACTS[@]}"; do
   RELEASE_ASSETS+=("$_d")
   [ -f "${_d}.sha256" ] && RELEASE_ASSETS+=("${_d}.sha256")
+  [ -f "${_d}.sha256.sig" ] && RELEASE_ASSETS+=("${_d}.sha256.sig")
 done
 # Any desktop platform not built this run (--skip-desktop, a single --skip-<os>, or a
 # failed build) keeps the previous release's installer, so releases/latest always has
@@ -1731,7 +1737,7 @@ done
 _CARRIED_DT=$(_carry_forward_desktop "$GH_TOKEN" "$REPO_SLUG" "$(mktemp -d)" "${DESKTOP_ARTIFACTS[@]}")
 if [ -n "$_CARRIED_DT" ]; then
   while IFS= read -r _c; do RELEASE_ASSETS+=("$_c"); done <<< "$_CARRIED_DT"
-  echo "==> Carrying forward $(printf '%s\n' "$_CARRIED_DT" | grep -vc '\.sha256$') desktop installer(s) from the previous release."
+  echo "==> Carrying forward $(printf '%s\n' "$_CARRIED_DT" | grep -vcE '\.(sha256|sig)$') desktop installer(s) from the previous release."
 fi
 echo ""
 echo "    Repo   : ${REPO_SLUG:-unknown}"

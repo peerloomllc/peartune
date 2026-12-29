@@ -138,7 +138,7 @@ test('A NARROWED DEVICE GETS NO BYTES OF A HIDDEN TRACK, and the error says no s
   const { testnet, host } = await scaffold(t)
   const client = await connectAs(t, testnet, host, { paths: [{ root: host.adapter.roots[0], rel: 'Kids' }] })
   const all = await host.adapter.list({ type: 'tracks' })
-  const rock = all.items.find((x) => x.path === 'rock.mp3')
+  const rock = all.items.find((x) => host.adapter.tracks.get(x.id).path === 'rock.mp3')
   assert.ok(rock)
   assert.deepEqual(await errOf(client._request('media.stream', { trackId: rock.id }, { stream: true })), { code: 'ENOTFOUND', message: 'no such track' })
   assert.deepEqual(await errOf(client._request('art.get', { id: rock.id }, { stream: true })), { code: 'ENOTFOUND', message: 'no artwork' })

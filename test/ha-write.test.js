@@ -73,3 +73,23 @@ test('a file rather than a folder is refused', () => {
   assert.equal(r.ok, false)
   assert.match(r.why, /not a folder/)
 })
+
+test('a configuration.yaml that belongs to someone else still gets the include, and stays whole', async (t) => {
+  const { PearTuneHost } = require('../host/server')
+  const dir = haDir()
+  t.after(() => { fs.chmodSync(path.join(dir, 'packages'), 0o755); fs.rmSync(dir, { recursive: true, force: true }) })
+  const cfg = path.join(dir, 'configuration.yaml')
+  fs.chmodSync(cfg, 0o444)
+  const write = (yaml) => PearTuneHost.prototype.writeHaConfig.call({ speakers: { haConfigDir: dir }, log () {} }, { yaml, include: 'homeassistant:\n  packages: !include_dir_named packages' })
+
+  assert.equal((await write('a: 1\n')).addedInclude, true)
+  assert.equal(fs.readFileSync(cfg, 'utf8'), 'default_config:\n\nhomeassistant:\n  packages: !include_dir_named packages\n')
+  assert.equal(fs.statSync(cfg).mode & 0o777, 0o444, 'and its rights')
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['configuration.yaml', 'configuration.yaml.peartune-backup', 'packages'])
+  assert.equal((await write('a: 2\n')).addedInclude, false, 'only once')
+
+  // A packages folder PearTune may not write to: say what to do.
+  fs.rmSync(path.join(dir, 'packages', 'peartune.yaml'))
+  fs.chmodSync(path.join(dir, 'packages'), 0o555)
+  await assert.rejects(write('a: 3\n'), /Copy the file there yourself/)
+})

@@ -22,10 +22,43 @@
 ; That makes the Windows install elevated (a UAC prompt) where it used to be
 ; per-user and silent - which also invalidated a claim in
 ; proposals/2026-07-31-desktop-update-apply.md that a Windows update could
-; self-apply without elevation. See the 2026-08-01 addendum there. The answer is
-; the seeder's: the LocalSystem service, already elevated, drives its own update.
+; self-apply without elevation. See the 2026-08-01 addendum there. The service starts
+; the PearTuneUpdate task, which does the installing (src/main/windows-update.js).
 
 !define SVC_NAME "PearTuneHost"
+!define SVC_KEY "SYSTEM\CurrentControlSet\Services\${SVC_NAME}\Parameters"
+
+; WHAT THE INSTALLED SERVICE USES NOW. On an update the old uninstaller removes the
+; service before customInstall runs, and an update started from the dashboard runs as
+; SYSTEM, whose %APPDATA% is not the person's. So the two folders are read here, in
+; .onInit, and customInstall gives them to the new service unchanged.
+;
+; They are in a REG_MULTI_SZ, which NSIS cannot read. PowerShell copies them to two plain
+; values in the same key, which goes with the old service.
+!ifndef BUILD_UNINSTALLER
+Var svcData
+Var svcMusic
+
+!macro customInit
+  nsExec::Exec `powershell.exe -NoProfile -NonInteractive -Command "$$k = 'HKLM:\${SVC_KEY}'; (Get-ItemProperty $$k).AppEnvironmentExtra | ForEach-Object { if ($$_ -match '^PEARTUNE_(DATA|MUSIC)=(.+)$$') { Set-ItemProperty $$k ('PearTune' + $$matches[1]) $$matches[2] } }"`
+  Pop $0
+  ReadRegStr $svcData HKLM "${SVC_KEY}" "PearTuneDATA"
+  ReadRegStr $svcMusic HKLM "${SVC_KEY}" "PearTuneMUSIC"
+!macroend
+!endif
+
+; electron-builder closes a running PearTune.exe before it installs, and gives up when one is
+; still there. nssm starts the service's one again within two seconds, so the service stops
+; first. (A template that finds this macro leaves out the next two lines, which its own
+; check needs.)
+!include "getProcessInfo.nsh"
+Var pid
+
+!macro customCheckAppRunning
+  nsExec::ExecToLog 'sc.exe stop ${SVC_NAME}'
+  Sleep 3000
+  !insertmacro _CHECK_APP_RUNNING
+!macroend
 
 !macro customInstall
   DetailPrint "Registering the PearTune host service..."
@@ -72,7 +105,8 @@
   ; 2026-08-01 - the same shape as the $%ProgramData% bug, and the same fix.
   ;
   ; %APPDATA% read from the ENVIRONMENT is the roaming folder of whoever launched
-  ; the installer, which is the person whose library this is.
+  ; the installer, which is the person whose library this is. That holds for a first
+  ; install only: an update keeps the folders the service already had (customInit).
   ;
   ; This does tie a machine-wide service to one profile - the accepted trade
   ; (Tim, 2026-08-01) against copying a store that cannot be safely copied.
@@ -87,6 +121,13 @@
   ; on the library's music folder or the two disagree about what is in it.
   ExpandEnvStrings $4 "%USERPROFILE%"
   StrCpy $5 "$4\Music"
+
+  ${If} $svcData != ""
+    StrCpy $2 $svcData
+  ${EndIf}
+  ${If} $svcMusic != ""
+    StrCpy $5 $svcMusic
+  ${EndIf}
   DetailPrint "The service will use the existing library at $2"
 
   nsExec::ExecToLog '"$INSTDIR\resources\nssm.exe" install ${SVC_NAME} "$INSTDIR\PearTune.exe"'
@@ -95,13 +136,12 @@
   nsExec::ExecToLog '"$INSTDIR\resources\nssm.exe" set ${SVC_NAME} DisplayName "PearTune host"'
   nsExec::ExecToLog '"$INSTDIR\resources\nssm.exe" set ${SVC_NAME} Description "Serves your PearTune music library so your phones can reach it, whether or not anyone is signed in."'
   nsExec::ExecToLog '"$INSTDIR\resources\nssm.exe" set ${SVC_NAME} Start SERVICE_AUTO_START'
-  nsExec::ExecToLog '"$INSTDIR\resources\nssm.exe" set ${SVC_NAME} ObjectName LocalSystem'
 
   ; ELECTRON_RUN_AS_NODE is what makes the Electron binary behave as Node - no
   ; display needed, which is the whole reason a service is possible at all.
-  ; PEARTUNE_DATA/MUSIC are passed as ENV because LocalSystem has no user profile:
-  ; %USERPROFILE% inside the service is the SYSTEM profile, not the person's, so
-  ; the host would otherwise look for music in the wrong place entirely.
+  ; PEARTUNE_DATA/MUSIC are passed as ENV because the service's account has a profile
+  ; of its own: %USERPROFILE% inside the service is not the person's, so the host
+  ; would otherwise look for music in the wrong place entirely.
   nsExec::ExecToLog '"$INSTDIR\resources\nssm.exe" set ${SVC_NAME} AppEnvironmentExtra "ELECTRON_RUN_AS_NODE=1" "PEARTUNE_DATA=$2" "PEARTUNE_MUSIC=$5"'
 
   nsExec::ExecToLog '"$INSTDIR\resources\nssm.exe" set ${SVC_NAME} AppStdout "$1\PearTune\service.log"'
@@ -112,6 +152,21 @@
   ; Come back from a crash without a human. Restart/60s three times, counter resets
   ; daily - the seeder's values, and the point of being a service at all.
   nsExec::ExecToLog 'sc.exe failure ${SVC_NAME} reset= 86400 actions= restart/60000/restart/60000/restart/60000'
+
+  ; THE SERVICE RUNS AS ITS OWN ACCOUNT, which may use only what this step opens to it:
+  ; the library, the log folder and the music folders in use (src/main/windows.js, run by
+  ; the app's own binary as Node). If the library cannot be opened to it, the service
+  ; keeps the account it was installed with, so nobody loses their library to an update.
+  ;
+  ; The variable is set for this installer and cleared again: with it still set, "Run
+  ; PearTune" on the last page would start Node instead of the app.
+  System::Call 'Kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", t "1")'
+  nsExec::ExecToLog '"$INSTDIR\PearTune.exe" "$INSTDIR\resources\app.asar\src\main\windows.js" setup "$2" "$5"'
+  Pop $0
+  System::Call 'Kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
+  ${If} $0 == 0
+    nsExec::ExecToLog 'sc.exe config ${SVC_NAME} obj= "NT SERVICE\${SVC_NAME}"'
+  ${EndIf}
 
   nsExec::ExecToLog '"$INSTDIR\resources\nssm.exe" start ${SVC_NAME}'
   DetailPrint "PearTune host service registered and started."
@@ -150,6 +205,10 @@
   nsExec::ExecToLog '"$INSTDIR\resources\nssm.exe" remove ${SVC_NAME} confirm'
   nsExec::ExecToLog 'sc.exe stop ${SVC_NAME}'
   nsExec::ExecToLog 'sc.exe delete ${SVC_NAME}'
+  ; Not on an update: the task may be what is running this one.
+  ${IfNot} ${isUpdated}
+    nsExec::ExecToLog 'schtasks.exe /Delete /TN PearTuneUpdate /F'
+  ${EndIf}
 
   ; THE LIBRARY IS NEVER TOUCHED. It lives in %APPDATA%\peartune-desktop\data and
   ; this installer never copied or moved it - the service was only ever POINTED at

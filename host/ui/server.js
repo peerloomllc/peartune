@@ -17,6 +17,7 @@
 // window that grants a stranger the whole library; rename people.
 
 const http = require('http')
+const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 const { Readable } = require('stream')
@@ -32,9 +33,32 @@ const z32 = require('z32')
 // request. The login page is still a small hand-written string (host/ui/login.js).
 const PAGE = fs.readFileSync(path.join(__dirname, 'dashboard.html'), 'utf8')
 const LOGIN_PAGE = require('./login')
+
+// Sent with every answer. Both pages carry their script inline, so it is allowed by its
+// hash. Styles stay 'unsafe-inline': the pages use style tags and attributes.
+const scriptHashes = [PAGE, LOGIN_PAGE].flatMap(page =>
+  [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m =>
+    `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`))
+const PAGE_HEADERS = {
+  'content-security-policy': [
+    "default-src 'none'",
+    `script-src ${scriptHashes.join(' ')}`,
+    "style-src 'unsafe-inline'",
+    "img-src 'self' data:",
+    'font-src data:',
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'"
+  ].join('; '),
+  'x-frame-options': 'DENY',
+  'x-content-type-options': 'nosniff'
+}
 const { createAuth, requireSafeBind, PASSWORD_FILE } = require('./auth')
 const { browse } = require('../browse')
 const { detectSources } = require('../detect')
+const { castHostIsFixed } = require('../cast')
+const { addresses } = require('../lan-address')
 const { writeStartosStats } = require('../startos-stats')
 
 function json (res, code, body) {
@@ -125,6 +149,7 @@ async function startDashboard ({ host, bind = '127.0.0.1', port = 8741, password
   let pwSource = passwordSource
 
   const server = http.createServer(async (req, res) => {
+    for (const [name, value] of Object.entries(PAGE_HEADERS)) res.setHeader(name, value)
     try {
       let url
       try {
@@ -341,7 +366,11 @@ async function startDashboard ({ host, bind = '127.0.0.1', port = 8741, password
         return json(res, 200, {
           config: host.speakers.publicConfig(),
           speakers,
-          castPort: host.casts.port || 0
+          castPort: host.casts.port || 0,
+          // What a speaker is told to fetch from, and the addresses to choose between. No
+          // choice where PEARTUNE_CAST_HOST or PEARTUNE_CAST_BIND already decides it.
+          castHost: await host.casts.host(),
+          castAddresses: castHostIsFixed() ? [] : addresses()
         })
       }
 

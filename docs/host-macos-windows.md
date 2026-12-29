@@ -70,6 +70,11 @@ Take `PearTune-x.y.z-arm64.dmg` for Apple Silicon, `PearTune-x.y.z.dmg` for Inte
 The Windows installer asks for **administrator rights**, because it registers PearTune as
 a background service so your library keeps serving when you are signed out.
 
+**Music in another folder on Windows.** The service has an account of its own and reads only
+the folders you gave it: your Music folder, and the ones you had picked before the update.
+For any other folder, right-click the PearTune icon by the clock and choose **Let PearTune
+read a folder**. Then add it in the dashboard under Music source.
+
 ### An encrypted disk changes what "always on" means
 
 Both platforms can run PearTune as a background service that keeps serving after you sign

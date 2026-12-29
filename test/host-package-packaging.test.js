@@ -39,7 +39,8 @@ test('the Dockerfile installs one level below /, copies the package for real, an
   assert.match(df, /rm node_modules\/@peerloom\/host/, 'the symlink is replaced')
   assert.match(df, /cp -r \/peerloom-host\/package\.json \/peerloom-host\/src node_modules\/@peerloom\/host\//)
   assert.match(df, /mv node_modules package\.json package-lock\.json \/app\//)
-  assert.match(df, /CMD \["node", "\/app\/host\/index\.js"\]/)
+  assert.match(df, /CMD \["sh", "\/app\/host\/docker-start\.sh"\]/)
+  assert.match(read('host/docker-start.sh'), /exec node \/app\/host\/index\.js/)
 })
 
 test('the desktop prepack replaces the package symlink with a real copy', () => {

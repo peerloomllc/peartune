@@ -103,6 +103,10 @@ Key lines in that compose file:
 - `network_mode: host` — required (see above); note there is **no** `ports:` mapping as a result.
 - `- /srv/music:/music:ro` — **change the left side** to your library. Read-only, always.
 - `- ./data:/data` — identity + grants + password. **Back this up.**
+- `PEARTUNE_RUN_AS: "1000:1000"` (off by default) - runs PearTune as a normal user instead of
+  root. Fill in the `id -u` and `id -g` of a user who can read your music. The first start
+  hands `./data` to that user. If a song is not readable for them, PearTune stays root and
+  the log names the file.
 
 To serve an existing Subsonic/Navidrome/Jellyfin library instead of a folder, uncomment the
 `PEARTUNE_NAVIDROME_*` lines (they drive the Subsonic adapter; Jellyfin/Emby work too).

@@ -19,7 +19,7 @@
 const fsp = require('fs/promises')
 const path = require('path')
 
-const { AUDIO_EXT, visibleMounts } = require('./adapters/folder')
+const { AUDIO_EXT, visibleMounts, unreadable } = require('./adapters/folder')
 const { entryKind } = require('./dirent')
 
 // Bounded, because a browse click must never turn into a walk of a 4TB disk. Both
@@ -68,7 +68,8 @@ async function browse (target = '/') {
   let st
   try {
     st = await fsp.stat(dir)
-  } catch {
+  } catch (err) {
+    if (err.code === 'EACCES' || err.code === 'EPERM') throw new Error(unreadable(dir))
     const e = new Error(`${dir} does not exist inside the PearTune container.`)
     e.code = 'ENOENT'
     throw e
@@ -79,7 +80,7 @@ async function browse (target = '/') {
   try {
     entries = await fsp.readdir(dir, { withFileTypes: true })
   } catch {
-    throw new Error(`${dir} cannot be read inside the PearTune container.`)
+    throw new Error(unreadable(dir))
   }
 
   const kinds = new Map()

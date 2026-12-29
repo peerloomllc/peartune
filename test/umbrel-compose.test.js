@@ -45,3 +45,10 @@ test('the Umbrel compose image is pinned by digest, not a floating tag', () => {
   assert.match(image[1], /@sha256:[0-9a-f]{64}/,
     `the image must be pinned by digest, got: ${image[1].trim()}`)
 })
+
+// The host drops to this user in host/docker-start.sh. Without the line it runs as root.
+test('the Umbrel host runs as umbrelOS\'s own user', () => {
+  assert.match(fs.readFileSync(FILE, 'utf8'), /^\s+PEARTUNE_RUN_AS: "1000:1000"$/m)
+  const start = fs.readFileSync(path.join(__dirname, '..', 'host', 'docker-start.sh'), 'utf8')
+  assert.match(start, /PEARTUNE_RUN_AS/)
+})

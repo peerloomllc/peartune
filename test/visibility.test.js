@@ -78,7 +78,7 @@ test('a narrowed view is a smaller LIBRARY: list, search, stats and derived grou
 
   const tracks = (await v.list({ type: 'tracks', limit: 1000 })).items
   assert.ok(tracks.length > 0)
-  assert.ok(tracks.every(t => t.path.startsWith('Led Zeppelin/')), 'every visible track is under the prefix')
+  assert.ok(tracks.every(t => a.tracks.get(t.id).path.startsWith('Led Zeppelin/')), 'every visible track is under the prefix')
 
   const albums = (await v.list({ type: 'albums', limit: 1000 })).items
   assert.deepEqual(albums.map(x => x.name), ['Led Zeppelin IV'], 'only the album with visible tracks remains')
@@ -100,7 +100,7 @@ test('a narrowed view is a smaller LIBRARY: list, search, stats and derived grou
 test('a hidden item is not one guessed id away: get, art and the stream itself refuse', async () => {
   const a = await scanned()
   const all = (await a.list({ type: 'tracks', limit: 1000 })).items
-  const hidden = all.find(t => t.path.startsWith('Handel/'))
+  const hidden = all.find(t => a.tracks.get(t.id).path.startsWith('Handel/'))
   const hiddenAlbum = (await a.list({ type: 'albums', limit: 1000 })).items.find(x => x.name === 'Messiah')
 
   const v = viewOf(a, { scope: 'full', paths: [{ root: MUSIC, rel: 'Led Zeppelin' }] })
@@ -121,7 +121,7 @@ test('a visible album with hidden siblings reports honest counts', async () => {
   assert.equal(albums.length, 1)
   const full = await v.get({ id: albums[0].id, type: 'album' })
   assert.equal(full.tracks.length, 1, 'only the visible disc\'s track')
-  assert.ok(full.tracks[0].path.includes('CD1'))
+  assert.ok(a.tracks.get(full.tracks[0].id).path.includes('CD1'))
 })
 
 test('the view is per grant and the real adapter is untouched', async () => {

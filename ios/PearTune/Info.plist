@@ -27,6 +27,7 @@
       <dict>
         <key>CFBundleURLSchemes</key>
         <array>
+          <string>peartune</string>
           <string>pear</string>
           <string>com.peartune</string>
         </array>

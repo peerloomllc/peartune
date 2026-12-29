@@ -25,11 +25,11 @@
 
 const crypto = require('crypto')
 const http = require('http')
-const os = require('os')
 const { Readable } = require('stream')
 
 const { decide } = require('@peerloom/host/gate')
 const { SCOPE } = require('@peerloom/host/constants')
+const { lanAddress } = require('./lan-address')
 
 // A cast token outlives one track by a margin, not by hours: HA re-fetches (the
 // spike saw two GETs for one track), and a long tail is a bigger window for a
@@ -106,23 +106,21 @@ const CAST_SCOPES = new Set([SCOPE.OWNER])
 // we bind. Binding 0.0.0.0 makes us reachable; the URL still has to name an address the
 // SPEAKER can resolve, and "127.0.0.1" resolves for a Chromecast to the Chromecast.
 //
-// Picks the first non-internal IPv4 on this machine. IPv4 deliberately: a Chromecast will
-// accept a v6 literal in a URL only sometimes, and a v4 address on a home LAN is the case
-// that always works. `PEARTUNE_CAST_HOST` overrides it for anyone whose box has several
-// interfaces and cares which one - a NAS with a management NIC, say - or who wants a name
-// rather than an address.
+// host/lan-address.js picks it: what the operator chose in the Speakers tab, else the
+// address on the home network. IPv4 deliberately: a Chromecast will accept a v6 literal in
+// a URL only sometimes, and a v4 address on a home LAN is the case that always works.
+// `PEARTUNE_CAST_HOST` overrides both, also with a name rather than an address.
 //
 // Falls back to 127.0.0.1 when there is no LAN address at all, which keeps a loopback-only
 // machine working exactly as it did instead of minting URLs pointing at nothing.
-function castHost () {
-  if (process.env.PEARTUNE_CAST_HOST) return process.env.PEARTUNE_CAST_HOST
-  if (BIND !== '0.0.0.0' && BIND !== '::') return BIND
-  for (const addrs of Object.values(os.networkInterfaces())) {
-    for (const a of addrs || []) {
-      if (a.family === 'IPv4' && !a.internal) return a.address
-    }
-  }
-  return '127.0.0.1'
+async function castHost ({ chosen = '' } = {}) {
+  if (castHostIsFixed()) return process.env.PEARTUNE_CAST_HOST || BIND
+  return await lanAddress({ chosen }) || '127.0.0.1'
+}
+
+// Whether an environment variable already decides the address.
+function castHostIsFixed () {
+  return !!process.env.PEARTUNE_CAST_HOST || (BIND !== '0.0.0.0' && BIND !== '::')
 }
 
 function newToken () {
@@ -194,7 +192,7 @@ class CastSessions {
       }
       this.server = srv
       this.port = srv.address().port
-      this.log('cast:listening', { port: this.port, bind: BIND, advertise: castHost() })
+      this.log('cast:listening', { port: this.port, bind: BIND, advertise: await this.host() })
       return this.port
     })()
     try {
@@ -202,6 +200,11 @@ class CastSessions {
     } finally {
       this._starting = null
     }
+  }
+
+  // The address we give a speaker right now.
+  host () {
+    return castHost({ chosen: this.speakers.config?.castAddress })
   }
 
   async close () {
@@ -620,7 +623,7 @@ class CastSessions {
 
     // castHost(), not 127.0.0.1: a Cast speaker fetches this URL ITSELF, so loopback names
     // the speaker rather than us. See the note on BIND above and the hardware error there.
-    const url = `http://${castHost()}:${this.port}/a/${token}`
+    const url = `http://${await this.host()}:${this.port}/a/${token}`
     try {
       await this.speakers.play(entityId, url)
     } catch (e) {
@@ -783,4 +786,4 @@ class CastSessions {
   }
 }
 
-module.exports = { CastSessions, CAST_SCOPES, TOKEN_TTL_MS, castHost, BIND }
+module.exports = { CastSessions, CAST_SCOPES, TOKEN_TTL_MS, castHost, castHostIsFixed, BIND }

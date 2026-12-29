@@ -12,7 +12,7 @@ const BOOKS = read('host', 'ui', 'app', 'BooksPanel.jsx')
 const PAIR = read('host', 'ui', 'app', 'Pair.jsx')
 
 test('SpeakersPanel save includes ledStyle and haConfigDir and clears busy in finally', () => {
-  assert.match(SPEAKERS, /const body = \{ enabled: cfg\.enabled, baseUrl: cfg\.baseUrl, ledStyle: cfg\.ledStyle, haConfigDir: cfg\.haConfigDir \}/)
+  assert.match(SPEAKERS, /const body = \{ enabled: cfg\.enabled, baseUrl: cfg\.baseUrl, ledStyle: cfg\.ledStyle, haConfigDir: cfg\.haConfigDir, castAddress: cfg\.castAddress \}/)
   assert.match(SPEAKERS, /finally \{\s*setBusy\(null\)\s*\}/)
 })
 

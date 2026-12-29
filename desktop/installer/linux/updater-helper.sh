@@ -5,17 +5,20 @@
 # Runs as ROOT via pkexec, which asks for the computer's password first. The .deb
 # postinst makes this root-owned (0755).
 #
-# The digest the host computed is checked again here before anything is installed.
+# It installs only what PeerLoom signed, only the peartune-desktop package and only a
+# newer version than the installed one.
 #
 # Usage (from the host's deb applier):
-#   pkexec /opt/PearTune/updater-helper.sh <debPath> <wantSha256> <user> <version>
+#   pkexec /opt/PearTune/updater-helper.sh <debPath> <sha256> <user> <version>
+# with <debPath>.sha256 and <debPath>.sha256.sig beside the .deb. The checksum and the
+# version are taken from the signed file and the package, the two arguments stay for
+# hosts that pass them.
 
 set -euo pipefail
 
 DEB="${1:-}"
-WANT_SHA="${2:-}"
 TARGET_USER="${3:-}"
-VERSION="${4:-}"
+here=/opt/PearTune
 
 log () { echo "$(date -u +%FT%TZ) [peartune-updater] $*"; }
 
@@ -25,18 +28,22 @@ if [ -z "$TARGET_USER" ] && [ -n "${PKEXEC_UID:-}" ]; then
   TARGET_USER="$(getent passwd "$PKEXEC_UID" | cut -d: -f1)"
 fi
 
-if [ -z "$DEB" ] || [ ! -f "$DEB" ]; then
-  log "no .deb at '$DEB'; REFUSING"
-  exit 1
-fi
+# 1. Root-owned copies, so nothing can change between the checks and the install.
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+for f in "$DEB" "$DEB.sha256" "$DEB.sha256.sig"; do
+  [ -f "$f" ] || { log "no file at '$f'; REFUSING"; exit 1; }
+  cp "$f" "$WORK/"
+done
+DEB="$WORK/$(basename "$DEB")"
 
-# 1. Integrity, as root, before anything is installed.
-GOT_SHA="$(sha256sum "$DEB" | awk '{print $1}')"
-if [ -z "$WANT_SHA" ] || [ "$GOT_SHA" != "$WANT_SHA" ]; then
-  log "sha256 mismatch (want ${WANT_SHA:0:12}, got ${GOT_SHA:0:12}); REFUSING"
-  exit 1
-fi
-log "verified v$VERSION (sha ${GOT_SHA:0:12}); installing for '${TARGET_USER:-unknown}'"
+ELECTRON_RUN_AS_NODE=1 "$here/peartune-desktop" "$here/resources/app.asar/vendor/host/update-verify.js" "$DEB" \
+  || { log "REFUSING"; exit 1; }
+[ "$(dpkg-deb -f "$DEB" Package)" = peartune-desktop ] || { log "that is not a peartune-desktop package; REFUSING"; exit 1; }
+VERSION="$(dpkg-deb -f "$DEB" Version)"
+dpkg --compare-versions "$VERSION" gt "$(dpkg-query -W -f '${Version}' peartune-desktop)" \
+  || { log "$VERSION is not newer than the installed version; REFUSING"; exit 1; }
+log "verified v$VERSION; installing for '${TARGET_USER:-unknown}'"
 
 # 2. Install. The systemd unit's ExecStart is a stable /opt path, so an upgrade
 #    needs no unit re-template. dpkg refuses a downgrade by default and real updates
