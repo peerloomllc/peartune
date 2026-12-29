@@ -142,6 +142,30 @@ test('clear() empties the index and deletes every file (the purge primitive)', a
   assert.equal(fs.existsSync(path.join(d, 'b')), false)
 })
 
+test('clearPlayed() drops what was played and keeps the downloads', async (t) => {
+  const d = await dir(t)
+  const cache = new AudioCache({ dir: d })
+  await put(cache, 'played', Buffer.alloc(100))
+  await put(cache, 'downloaded', Buffer.alloc(200))
+  cache.setPinned('downloaded', true)
+  assert.equal(cache.playedCount(), 1)
+  cache.clearPlayed()
+  assert.equal(cache.playedCount(), 0)
+  assert.equal(cache.totalBytes(), 200)
+  assert.equal(fs.existsSync(path.join(d, 'played')), false)
+  assert.equal(fs.existsSync(path.join(d, 'downloaded')), true)
+  const again = new AudioCache({ dir: d })
+  assert.equal(again.has('played'), false, 'the index on disk agrees after a restart')
+  assert.equal(again.has('downloaded'), true)
+})
+
+test('"Clear cache" in Settings keeps the downloads', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'bare.js'), 'utf8')
+  const body = src.slice(src.indexOf('\n  clearCache () {'), src.indexOf('\n  refreshArtwork () {'))
+  assert.match(body, /audioCache\.clearPlayed\(\)/)
+  assert.doesNotMatch(body, /audioCache\.clear\(\)/)
+})
+
 // --- per-library purge (removing ONE library while others stay) --------------
 
 // Same as put(), but tagged with the library the bytes came from.
