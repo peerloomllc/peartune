@@ -205,6 +205,10 @@ function macAppRoot (execPath) {
   return m ? m[1] : null
 }
 
+class NoPasswordError extends Error {
+  constructor () { super('the password was not entered'); this.code = 'NO_PASSWORD' }
+}
+
 class NeedsManualError extends Error {
   constructor (why) { super(why); this.code = 'NEEDS_MANUAL' }
 }
@@ -358,13 +362,8 @@ const APPLIERS = {
 
   // The systemd USER service is unprivileged and `dpkg -i` needs root, so this is
   // the one path that crosses a privilege line. The .deb installs a root-owned
-  // helper plus a polkit rule letting exactly this user run exactly that program
-  // with no password.
-  //
-  // THE DIGEST IS PASSED ACROSS AND RE-CHECKED THERE. pkexec authorises running the
-  // script; it says nothing about the argument. Without the helper's own check,
-  // anything that could invoke it could hand root an arbitrary .deb. So this is not
-  // "trust the caller" - it is "the caller states a digest, and root verifies it".
+  // helper, and pkexec asks for the computer's password before it runs it. The digest
+  // is passed across and checked again there.
   //
   // A missing helper is an OLD BUILD, not an error: it throws NEEDS_MANUAL and the
   // operator gets the verified download, exactly as before this feature existed.
@@ -374,7 +373,14 @@ const APPLIERS = {
     if (!ffs.existsSync(helper)) {
       throw new NeedsManualError('this install has no privileged updater helper - update from the download instead')
     }
-    await exec(['pkexec', helper, file, digest, user || os.userInfo().username, ''])
+    try {
+      await exec(['pkexec', helper, file, digest, user || os.userInfo().username, ''])
+    } catch (e) {
+      // pkexec's own codes: 126 is a cancelled password window, 127 is a wrong password
+      // or no screen to ask on. Any other code comes from the helper.
+      if (e.code === 126 || e.code === 127) throw new NoPasswordError()
+      throw e
+    }
     // The helper restarts the unit itself, LAST, so the cgroup teardown cannot
     // interrupt an in-flight dpkg.
     return { restarted: true, via: 'pkexec' }
@@ -496,7 +502,7 @@ class UpdateApplier {
       // download, the other means this platform simply cannot self-apply yet.
       this._state = e.code === 'NEEDS_MANUAL'
         ? { ...manual, reason: e.message }
-        : { status: 'error', version: update.latest, error: e.message, htmlUrl: update.htmlUrl || null }
+        : { status: e.code === 'NO_PASSWORD' ? 'no-password' : 'error', version: update.latest, error: e.message, htmlUrl: update.htmlUrl || null }
       this._log('update:apply-failed', { error: e.message })
     }
     return this.getState()

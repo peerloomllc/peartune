@@ -212,8 +212,10 @@ function UpdateBanner ({ info, onDismiss, onApply }) {
         <strong>PearTune {info.latest} is out.</strong>{' '}
         {done
           ? <>Installing it now - PearTune will restart on {info.latest}.</>
-          : st === 'error'
-            ? <>That update could not be verified, so nothing was installed.{' '}
+          : st === 'error' || st === 'no-password'
+            ? <>{st === 'error'
+                ? 'That update could not be verified, so nothing was installed.'
+                : 'Nothing was installed, because the password of the computer running PearTune was not entered.'}{' '}
                 {info.htmlUrl && <a href={info.htmlUrl} target='_blank' rel='noreferrer'>Download it yourself</a>}</>
             : info.htmlUrl
               ? <a href={info.htmlUrl} target='_blank' rel='noreferrer'>See what changed</a>
