@@ -64,6 +64,7 @@ class AudioCache {
   get (id) { return this.index[id] || null }
   totalBytes () { return Object.values(this.index).reduce((s, e) => s + (e.size || 0), 0) }
   count () { return Object.keys(this.index).length }
+  playedCount () { return Object.values(this.index).filter(e => !e.pinned).length }
 
   touch (id) {
     const e = this.index[id]
@@ -179,6 +180,13 @@ class AudioCache {
     }
     if (removed) this._save()
     return { removed, bytes, untagged }
+  }
+
+  // Drop what was kept because it was PLAYED and leave the downloads (pinned) alone - what
+  // "Clear cache" in Settings does. clear() below is for when nothing on this phone may stay.
+  clearPlayed () {
+    for (const [id, e] of Object.entries(this.index)) if (!e.pinned) this.remove(id)
+    this._save()
   }
 
   clear () {

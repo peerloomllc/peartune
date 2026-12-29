@@ -4358,13 +4358,16 @@ const methods = {
 
   // --- storage / offline cache (milestone 3, phase 5B) ------------------------
   cacheStats () {
-    return { bytes: audioCache.totalBytes(), count: audioCache.count(), cap: audioCache.cap, ...artStats() }
+    return {
+      bytes: audioCache.totalBytes(), count: audioCache.count(), playedCount: audioCache.playedCount(),
+      cap: audioCache.cap, ...artStats()
+    }
   },
 
   clearCache () {
-    audioCache.clear()
+    audioCache.clearPlayed()
     log('cache:cleared')
-    return { bytes: 0, count: 0, cap: audioCache.cap }
+    return methods.cacheStats()
   },
 
   // Throw away the stored artwork so it refetches at whatever the server now has (decision 1
@@ -4398,7 +4401,7 @@ const methods = {
     s.cacheCap = cap
     saveSettings(s)
     audioCache.setCap(cap) // may evict immediately if the new cap is smaller
-    return { bytes: audioCache.totalBytes(), count: audioCache.count(), cap, ...artStats() }
+    return methods.cacheStats()
   },
 
   // --- pinned albums / Downloads (milestone 3, phase 5C) ----------------------

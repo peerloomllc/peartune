@@ -7176,7 +7176,7 @@ function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefre
   const [dev, setDev] = useState(null)
   const [usr, setUsr] = useState(null)
   const [saving, setSaving] = useState(false)
-  const [cache, setCache] = useState(null) // { bytes, count, cap }
+  const [cache, setCache] = useState(null) // { bytes, count, playedCount, cap }
 
   useEffect(() => { call('cacheStats').then(setCache).catch(() => {}) }, [])
 
@@ -7553,7 +7553,8 @@ function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefre
           <div className='label' style={{ marginTop: '.9rem' }}>Offline storage</div>
           <div className='desc'>
             Tracks you play are kept on this phone so they play again with no connection;
-            the oldest clear out to stay under this size.
+            the oldest clear out to stay under this size. Clear cache removes them all
+            and keeps the albums you downloaded.
           </div>
           <div className='row'>
             <div><div className='label'>Using</div></div>
@@ -7567,7 +7568,7 @@ function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefre
           <button
             className='wide'
             style={{ marginTop: '.5rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '.4rem' }}
-            onClick={clearCache} disabled={!cache?.count}
+            onClick={clearCache} disabled={!cache?.playedCount}
           >
             <Trash size={16} weight='bold' /> Clear cache
           </button>

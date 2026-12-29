@@ -164,10 +164,6 @@
           "to": "../updater-helper.sh"
         },
         {
-          "from": "installer/linux/peartune-updater.rules.in",
-          "to": "../peartune-updater.rules.in"
-        },
-        {
           "from": "vendor/ffmpeg/linux-x64",
           "to": "ffmpeg/linux-x64"
         }

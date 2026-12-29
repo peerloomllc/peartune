@@ -2,20 +2,10 @@
 # Privileged .deb updater for the PearTune desktop host (apply slice 4 of
 # proposals/2026-07-31-desktop-update-apply.md).
 #
-# Runs as ROOT via pkexec. The .deb postinst installs this root-owned (0755) plus a
-# polkit rule letting exactly this user run exactly this program with no password.
+# Runs as ROOT via pkexec, which asks for the computer's password first. The .deb
+# postinst makes this root-owned (0755).
 #
-# WHY IT RE-VERIFIES SOMETHING THE HOST ALREADY VERIFIED. pkexec authorises RUNNING
-# this script - it says nothing about the argument it is handed. Without the check
-# below, anything able to invoke it could pass an arbitrary .deb and have root
-# install it. So the digest is checked again, here, as root, against the value the
-# unprivileged host computed. That is what keeps this from being a general root
-# escalation: the rule grants one user the ability to run one absolute, root-owned
-# program, and that program installs only a payload matching a digest it was told.
-#
-# Trust anchor: HTTPS to GitHub plus the release .sha256 - Linux .debs are unsigned,
-# so this is the same boundary the host enforced, re-checked on the other side of
-# the privilege line.
+# The digest the host computed is checked again here before anything is installed.
 #
 # Usage (from the host's deb applier):
 #   pkexec /opt/PearTune/updater-helper.sh <debPath> <wantSha256> <user> <version>

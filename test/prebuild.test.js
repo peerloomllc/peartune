@@ -83,6 +83,23 @@ test('MainApplication.kt registers the screenshot package EXACTLY once', () => {
   assert.equal(hits, 1, `expected exactly one ${SHOT.REGISTER_CALL} in MainApplication.kt, found ${hits}`)
 })
 
+// --- with-android-backup-exclusion: the folder it names must be the worklet's folder ---
+
+test('the PearTune folder stays out of every phone backup', () => {
+  const B = require('../plugins/with-android-backup-exclusion')
+  const res = (f) => fs.readFileSync(path.join(ROOT, 'android/app/src/main/res/xml', f), 'utf8')
+  assert.equal(res('data_extraction_rules.xml'), B.DATA_EXTRACTION_RULES, 'run `npx expo prebuild -p android` and commit the result')
+  assert.equal(res('backup_rules.xml'), B.BACKUP_RULES, 'run `npx expo prebuild -p android` and commit the result')
+  const xml = fs.readFileSync(path.join(ROOT, 'android/app/src/main/AndroidManifest.xml'), 'utf8')
+  assert.match(xml, /android:dataExtractionRules="@xml\/data_extraction_rules"/)
+  assert.match(xml, /android:fullBackupContent="@xml\/backup_rules"/)
+
+  const shell = fs.readFileSync(path.join(ROOT, 'app/index.tsx'), 'utf8')
+  assert.ok(shell.includes(`const dataDir = docs.replace('file://', '') + '${B.DATA_FOLDER}'`), 'the rules name the folder the worklet uses')
+  const flag = shell.indexOf('await excludeFromBackup(dataDir)')
+  assert.ok(flag > 0 && flag < shell.indexOf('await worklet.start('), 'iOS: the flag is set before the worklet writes')
+})
+
 // --- with-android-queries: idempotency, the hard way ---------------------------
 //
 // That plugin used to `push()` its <queries> block unconditionally. android/ is committed

@@ -21,6 +21,14 @@ HOST_ENTRY="$INSTALL_ROOT/resources/app.asar/vendor/host/index.js"
 UNIT_SRC="$INSTALL_ROOT/resources/peartune-host.service"
 UNIT_NAME=peartune-host.service
 
+# The .deb updater, which the dashboard's "Update now" runs through pkexec. Updates ask
+# for the computer's password, so remove the rule earlier versions installed. All before
+# the user check below, because an update started from the dashboard sets no SUDO_USER
+# and stops there.
+rm -f /etc/polkit-1/rules.d/49-peartune-updater.rules || true
+chown root:root "$INSTALL_ROOT/updater-helper.sh" 2>/dev/null || true
+chmod 0755 "$INSTALL_ROOT/updater-helper.sh" 2>/dev/null || true
+
 # Resolve the human install user. A GUI software centre goes through PackageKit
 # and sets no SUDO_USER; so does an unattended upgrade. In that case we install
 # nothing and say how to do it by hand, rather than guessing at a user.
@@ -50,25 +58,6 @@ install -d -o "$TARGET_USER" -g "$TARGET_USER" "$UNIT_DIR"
 sed "s|__EXEC__|$BIN $HOST_ENTRY|g" "$UNIT_SRC" > "$UNIT_DIR/$UNIT_NAME"
 chmod 0644 "$UNIT_DIR/$UNIT_NAME"
 chown "$TARGET_USER:$TARGET_USER" "$UNIT_DIR/$UNIT_NAME"
-
-# The privileged .deb updater (apply slice 4). Best-effort in its own subshell with
-# set +e: a missing polkit, an odd filesystem, or a re-run during an unattended
-# update must NEVER fail the package install. Without it, updates simply fall back
-# to "download it yourself", which is a perfectly acceptable outcome.
-( set +e
-  chown root:root "$INSTALL_ROOT/updater-helper.sh" 2>/dev/null
-  chmod 0755 "$INSTALL_ROOT/updater-helper.sh" 2>/dev/null
-  RULE_SRC="$INSTALL_ROOT/peartune-updater.rules.in"
-  RULE_DIR=/etc/polkit-1/rules.d
-  if [ -f "$RULE_SRC" ] && [ -d "$RULE_DIR" ]; then
-    sed "s|__USER__|$TARGET_USER|g" "$RULE_SRC" > "$RULE_DIR/49-peartune-updater.rules" 2>/dev/null
-    chmod 0644 "$RULE_DIR/49-peartune-updater.rules" 2>/dev/null
-    echo "peartune: one-click updates enabled for $TARGET_USER (polkit rule installed)."
-  else
-    echo "peartune: polkit rules.d not found; one-click .deb updates unavailable."
-    echo "  Updates still work via the dashboard's verified-download link."
-  fi
-)
 
 # Linger FIRST: it is what gives the user a systemd instance with no login
 # session, and therefore what makes this an always-on service rather than a

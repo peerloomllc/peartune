@@ -466,10 +466,7 @@ test('macOS refuses when it cannot work out where the app lives', async () => {
 const { DEB_HELPER } = require('../host/update-apply')
 
 test('the .deb applier hands the DIGEST to the privileged helper', async () => {
-  // pkexec authorises RUNNING the script - it says nothing about the argument it is
-  // handed. So the digest crosses the privilege line and root re-checks it there.
-  // Without that, anything able to invoke the helper could have root install an
-  // arbitrary .deb.
+  // The digest crosses the privilege line and root checks it again there.
   const r = recorder()
   const out = await applyUpdate({ applier: 'deb', version: '1.1.0' }, {
     file: '/tmp/peartune-desktop_1.1.0_amd64.deb',
@@ -496,20 +493,30 @@ test('NO HELPER IS AN OLD BUILD, NOT AN ERROR', async () => {
     (e) => e.code === 'NEEDS_MANUAL')
 })
 
-test('the polkit rule grants ONE user ONE absolute root-owned program', () => {
-  // "Passwordless root" deserves a test that says exactly how narrow it is.
-  const rule = fs.readFileSync(
-    path.join(__dirname, '..', 'desktop', 'installer', 'linux', 'peartune-updater.rules.in'), 'utf8')
-  assert.match(rule, /action\.lookup\('program'\) === '\/opt\/PearTune\/updater-helper\.sh'/,
-    'the program must be pinned to one absolute path pkexec can check the ownership of')
-  assert.match(rule, /subject\.user === '__USER__'/, 'and scoped to the install user')
-  assert.equal(DEB_HELPER, '/opt/PearTune/updater-helper.sh',
-    'the path the applier invokes and the path the rule permits must not drift')
-  // A wildcard or a shell here would turn a narrow grant into general root.
-  // STATEMENTS ONLY - the first version of this matched the `*` bullet markers in
-  // the file's own comments, which is the third time that trap has shown up.
-  const code = rule.split('\n').filter(l => !l.trim().startsWith('//')).join('\n')
-  assert.ok(!/\*/.test(code), 'no wildcards in a passwordless-exec rule')
+test('a password that was not entered is its own answer', async () => {
+  // 126 and 127 are pkexec's own exit codes. A failure inside the helper keeps its code.
+  const run = (code) => applyUpdate({ applier: 'deb', version: '1.1.0' }, {
+    file: '/tmp/x.deb', digest: 'd'.repeat(64), fsImpl: { existsSync: () => true },
+    exec: async () => { throw Object.assign(new Error('exit ' + code), { code }) }
+  })
+  await assert.rejects(() => run(126), (e) => e.code === 'NO_PASSWORD')
+  await assert.rejects(() => run(127), (e) => e.code === 'NO_PASSWORD')
+  await assert.rejects(() => run(1), (e) => e.code === 1)
+})
+
+test('the package ships no polkit rule and removes the one from earlier versions', () => {
+  const dir = path.join(__dirname, '..', 'desktop', 'installer', 'linux')
+  assert.ok(!fs.readdirSync(dir).some(f => /\.rules/.test(f)), 'the system default asks for the password')
+  const pkg = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'package.json'), 'utf8')
+  assert.ok(!/\.rules/.test(pkg))
+  const post = fs.readFileSync(path.join(dir, 'postinst.sh'), 'utf8')
+  // Before the first early exit, so every update runs them. The package holds the helper
+  // as 0644, so without the chmod the next update could not start it.
+  for (const line of ['rm -f /etc/polkit-1/rules.d/49-peartune-updater.rules', 'chmod 0755 "$INSTALL_ROOT/updater-helper.sh"']) {
+    const at = post.indexOf(line)
+    assert.ok(at > 0 && at < post.indexOf('exit 0'), line)
+  }
+  assert.equal(DEB_HELPER, '/opt/PearTune/updater-helper.sh')
 })
 
 test('the helper RE-VERIFIES as root, and restarts LAST', () => {
@@ -519,7 +526,7 @@ test('the helper RE-VERIFIES as root, and restarts LAST', () => {
   const install = h.indexOf('dpkg -i')
   const restart = h.indexOf('systemctl --user restart')
   assert.ok(verify > 0 && install > verify,
-    'the digest must be checked BEFORE dpkg, or pkexec becomes a way to install anything')
+    'the digest must be checked BEFORE dpkg')
   assert.ok(restart > install,
     'restarting tears down the cgroup this helper runs in - any earlier and it could interrupt dpkg')
   assert.match(h, /--no-block/, 'a blocking restart would have systemd kill the helper mid-call')
