@@ -21,14 +21,6 @@ const HyperDHT = require('hyperdht')
 const relay = require('blind-relay')
 const z32 = require('z32')
 
-// How much of a public key goes in a log line. Eight z32 characters identify a device to someone
-// who already holds the full key, and identify nobody to someone who does not.
-const KEY_PREFIX_LEN = 8
-
-function keyPrefix (key) {
-  try { return key ? z32.encode(key).slice(0, KEY_PREFIX_LEN) : '?' } catch { return '?' }
-}
-
 class RelayNode {
   // opts:
   //   keyPair   - the relay's stable identity. Its publicKey is the constant the
@@ -62,9 +54,6 @@ class RelayNode {
     // across both links is total unique traffic in both directions, and egress is ~equal to it.
     this._live = new Set()
     this._closed = { bytes: 0, streams: 0 }
-    // tokenHex -> the first end of a pairing that has arrived, waiting for its partner. Entries
-    // are removed when the pair completes or when the lone stream closes, so it stays small.
-    this._pending = new Map()
   }
 
   // How much has actually been relayed, in bytes. Cheap: `_live` is one entry per active stream
@@ -123,41 +112,15 @@ class RelayNode {
     session.on('error', () => {})
     session.on('close', () => this._sessions.delete(session))
 
-    // WHO IS TALKING TO WHOM, AND HOW MUCH - the two facts the README already tells users this
-    // relay can see ("it can see that your device is talking to your host and how much data moves,
-    // but never the contents"). Logging them does not widen what the relay knows; it writes down
-    // what it necessarily handles, so an operator can answer "whose are these sessions" and "what
-    // does a listener cost" instead of guessing from a NIC counter.
-    //
-    // PREFIXES ONLY, never a whole key. Eight z32 characters are enough to recognise a device you
-    // already own (Settings > Device key shows the full string, and a host key is printed at boot)
-    // and are not a directory of everyone who has ever used the relay. Nothing is written to disk
-    // by us - this goes to stdout, so retention is journald's, not ours.
-    // NB the `id` blind-relay hands us in the pair event is the UDX STREAM id, a number - not a
-    // public key. The only thing tying the two ends of a pairing together here is the shared TOKEN,
-    // so we correlate on it in memory and name both peers once the second end arrives. The token
-    // itself is a pairing secret and is NEVER logged; it is a Map key and nothing else.
-    const self = keyPrefix(conn.remotePublicKey)
+    // Only the byte total is kept. The website says this relay does not record which devices
+    // connected or when, so nothing about a single connection is logged.
     session.on('pair', (isInitiator, token, stream) => {
-      const key = token.toString('hex')
-      const openedAt = Date.now()
-      const waiting = this._pending.get(key)
-      if (waiting) {
-        this._pending.delete(key)
-        this.log('relay:pair', { a: waiting.peer, b: self })
-      } else {
-        this._pending.set(key, { peer: self, at: openedAt })
-      }
-
       this._live.add(stream)
       stream.on('close', () => {
         const bytes = stream.bytesReceived || 0
         this._live.delete(stream)
         this._closed.bytes += bytes
         this._closed.streams++
-        // A half-open pairing whose partner never showed must not sit in the map forever.
-        if (this._pending.get(key)?.peer === self) this._pending.delete(key)
-        this.log('relay:unpair', { self, ms: Date.now() - openedAt, bytes })
       })
     })
   }

@@ -167,7 +167,7 @@ test('RelayNode requires a keyPair', () => {
 // process. And it logged nothing per pairing, so "whose are these 17 idle sessions" was
 // unanswerable from the box. Both are metadata the README already tells users the relay sees.
 
-test('a pairing is logged with KEY PREFIXES, never whole keys, and its bytes are counted', async (t) => {
+test('a pairing leaves no log line, and its bytes are counted', async (t) => {
   const lines = []
   const testnet = await createTestnet(3)
   const keyPair = HyperDHT.keyPair(hcrypto.randomBytes(32))
@@ -209,25 +209,13 @@ test('a pairing is logged with KEY PREFIXES, never whole keys, and its bytes are
   assert.ok(node.relayedBytes >= payload.length * 2, `relayedBytes counted both directions (${node.relayedBytes})`)
   assert.equal(node.stats.bytes.relayed, node.relayedBytes, 'stats carries the same number')
 
-  // ONE line per completed pairing, naming BOTH ends - that is what makes "whose sessions are
-  // these" answerable at all.
-  const pairs = lines.filter((l) => l.event === 'relay:pair')
-  assert.equal(pairs.length, 1, 'one line per pairing, not one per end')
-  const { a: endA, b: endB } = pairs[0]
-  assert.equal(endA.length, 8, 'one end is a prefix')
-  assert.equal(endB.length, 8, 'the other end is a prefix')
-  assert.notEqual(endA, endB, 'the two ends are distinct peers')
-  // A z32-encoded 32-byte key is 52 chars; nothing that long may reach the log. The pairing TOKEN
-  // is a shared secret and must never appear either - it is 64 hex chars.
-  for (const v of Object.values(pairs[0])) assert.ok(String(v).length < 52, 'no key or token in the line')
-
-  // Closing a stream banks its bytes and reports the pairing's lifetime.
+  // Closing a stream banks its bytes.
   const before = node.relayedBytes
   ea.raw.destroy(); eb.raw.destroy()
   ea.socket.destroy(); eb.socket.destroy()
   await new Promise((resolve) => setTimeout(resolve, 500))
-  const unpairs = lines.filter((l) => l.event === 'relay:unpair')
-  assert.ok(unpairs.length >= 1, 'a closed stream logs its bytes')
-  assert.ok(unpairs.every((u) => typeof u.bytes === 'number' && typeof u.ms === 'number'), 'with bytes + duration')
   assert.ok(node.relayedBytes >= before, 'the total never goes backwards when a stream closes')
+
+  // The website says the relay does not record which devices connected or when.
+  assert.deepEqual(lines.map((l) => l.event), ['relay:listening'], 'no log line about a connection')
 })
