@@ -169,6 +169,12 @@ Var pid
     nsExec::ExecToLog 'sc.exe config ${SVC_NAME} obj= "NT SERVICE\${SVC_NAME}"'
   ${EndIf}
 
+  ; Windows does not let phones in by itself, and may have written its own Block rules for
+  ; PearTune.exe. A Block wins over an Allow, so every rule for this program goes first.
+  ; Same as PearCinema's firewall.nsh.
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name=all dir=in program="$INSTDIR\PearTune.exe"'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="PearTune" dir=in action=allow program="$INSTDIR\PearTune.exe" enable=yes profile=any description="Lets PearTune receive connections from your paired devices."'
+
   nsExec::ExecToLog '"$INSTDIR\resources\nssm.exe" start ${SVC_NAME}'
   DetailPrint "PearTune host service registered and started."
 
@@ -206,6 +212,7 @@ Var pid
   nsExec::ExecToLog '"$INSTDIR\resources\nssm.exe" remove ${SVC_NAME} confirm'
   nsExec::ExecToLog 'sc.exe stop ${SVC_NAME}'
   nsExec::ExecToLog 'sc.exe delete ${SVC_NAME}'
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name=all dir=in program="$INSTDIR\PearTune.exe"'
   ; Not on an update: the task may be what is running this one.
   ${IfNot} ${isUpdated}
     nsExec::ExecToLog 'schtasks.exe /Delete /TN PearTuneUpdate /F'

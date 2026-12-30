@@ -273,3 +273,10 @@ test('the update task installs only a newer setup that we signed, from a copy', 
   await assert.rejects(run(), /no setup/)
   fs.rmSync(dir, { recursive: true, force: true })
 })
+
+test('the installer lets PearTune through the Windows firewall, and the uninstaller takes that back', () => {
+  const del = NSH.indexOf('firewall delete rule name=all dir=in program="$INSTDIR\\PearTune.exe"')
+  const add = NSH.indexOf('firewall add rule name="PearTune" dir=in action=allow program="$INSTDIR\\PearTune.exe"')
+  assert.ok(del > 0 && add > del, 'Block rules go first: Windows prefers a Block over an Allow')
+  assert.match(NSH.slice(NSH.indexOf('!macro customUnInstall')), /firewall delete rule name=all dir=in program="\$INSTDIR\\PearTune\.exe"/)
+})
