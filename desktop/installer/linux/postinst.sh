@@ -72,7 +72,9 @@ for _ in 1 2 3 4 5 6; do
 done
 
 runuser -u "$TARGET_USER" -- systemctl --user daemon-reload 2>/dev/null || true
-if runuser -u "$TARGET_USER" -- systemctl --user enable --now "$UNIT_NAME" 2>/dev/null; then
+# restart, not `enable --now`: on an update that leaves the old host running.
+if runuser -u "$TARGET_USER" -- systemctl --user enable "$UNIT_NAME" 2>/dev/null &&
+   runuser -u "$TARGET_USER" -- systemctl --user restart "$UNIT_NAME" 2>/dev/null; then
   echo "peartune: host service enabled and started for $TARGET_USER."
   echo "  Dashboard: http://127.0.0.1:8741"
 else

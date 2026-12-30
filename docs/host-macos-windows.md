@@ -132,7 +132,7 @@ restore it.
 
 ## Native — macOS
 
-Needs **Node 20+** (`brew install node@20`, or from nodejs.org).
+Needs **Node 24** (`brew install node@24`, or from nodejs.org).
 
 ```bash
 # 1. Stage the repo (the host resolves ../protocol and ../client, so keep it whole),
@@ -167,7 +167,7 @@ launchctl load ~/Library/LaunchAgents/com.peerloom.peartune.plist
 
 ## Native — Windows
 
-Needs **Node 20+** (`winget install OpenJS.NodeJS.LTS`, or from nodejs.org).
+Needs **Node 24** (`winget install OpenJS.NodeJS.LTS`, or from nodejs.org).
 
 ```powershell
 # 1. Stage the repo, and the shared host package BESIDE it (the host depends on

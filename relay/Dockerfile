@@ -8,7 +8,7 @@
 # networking, publish/forward the UDP port the node binds and ensure it is not
 # behind NAT - a NAT'd relay is useless.
 
-FROM node:20-slim
+FROM node:24-slim
 
 WORKDIR /app
 COPY package.json package-lock.json* ./

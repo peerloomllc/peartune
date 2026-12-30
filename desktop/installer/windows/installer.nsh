@@ -49,14 +49,15 @@ Var svcMusic
 
 ; electron-builder closes a running PearTune.exe before it installs, and gives up when one is
 ; still there. nssm starts the service's one again within two seconds, so the service stops
-; first. (A template that finds this macro leaves out the next two lines, which its own
-; check needs.)
+; first. (A template that finds this macro leaves out the next two lines and
+; IS_POWERSHELL_AVAILABLE, which its own check needs.)
 !include "getProcessInfo.nsh"
 Var pid
 
 !macro customCheckAppRunning
   nsExec::ExecToLog 'sc.exe stop ${SVC_NAME}'
   Sleep 3000
+  !insertmacro IS_POWERSHELL_AVAILABLE
   !insertmacro _CHECK_APP_RUNNING
 !macroend
 
