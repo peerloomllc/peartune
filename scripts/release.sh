@@ -1920,6 +1920,9 @@ else
   # patch-package fail when a patch does not apply; without it, it exits 0.
   echo "    Reinstalling packages on $MAC_MINI..."
   ssh "$MAC_MINI" "$_REMOTE_ENV cd ${MAC_MINI_REPO_PATH} && CI=1 npm ci --no-audit --no-fund --loglevel=error"
+  # npm ci also removed the native addons. pod install puts them back only when
+  # package-lock.json changed since its last run, so do it here.
+  ssh "$MAC_MINI" "$_REMOTE_ENV cd ${MAC_MINI_REPO_PATH} && node node_modules/react-native-bare-kit/ios/link.mjs >/dev/null"
   echo "    Rebuilding the UI + macOS-flavoured Bare bundle on $MAC_MINI..."
   ssh "$MAC_MINI" "$_REMOTE_ENV cd ${MAC_MINI_REPO_PATH} && npm run build:ui && npm run build:bare"
   echo ""
