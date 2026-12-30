@@ -68,7 +68,9 @@ Take `PearTune-x.y.z-arm64.dmg` for Apple Silicon, `PearTune-x.y.z.dmg` for Inte
   nothing about how the host behaves.
 
 The Windows installer asks for **administrator rights**, because it registers PearTune as
-a background service so your library keeps serving when you are signed out.
+a background service so your library keeps serving when you are signed out. It also lets
+PearTune through the Windows firewall, so your phones can reach it. Uninstalling PearTune
+takes that permission away.
 
 **Music in another folder on Windows.** The service has an account of its own and reads only
 the folders you gave it: your Music folder, and the ones you had picked before the update.
