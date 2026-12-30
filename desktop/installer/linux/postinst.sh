@@ -29,6 +29,11 @@ rm -f /etc/polkit-1/rules.d/49-peartune-updater.rules || true
 chown root:root "$INSTALL_ROOT/updater-helper.sh" 2>/dev/null || true
 chmod 0755 "$INSTALL_ROOT/updater-helper.sh" 2>/dev/null || true
 
+# Chromium's sandbox helper. Without this the app does not open where the system blocks
+# the other kind of sandbox (Ubuntu 23.10 and later). Before the user check below, which
+# can end this script.
+chmod 4755 "$INSTALL_ROOT/chrome-sandbox" 2>/dev/null || true
+
 # Resolve the human install user. A GUI software centre goes through PackageKit
 # and sets no SUDO_USER; so does an unattended upgrade. In that case we install
 # nothing and say how to do it by hand, rather than guessing at a user.

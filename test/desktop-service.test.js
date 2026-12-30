@@ -91,3 +91,9 @@ test('the service starts from the AppImage where the sandbox is blocked (Ubuntu)
   const run = spawnSync(file, ['-Ur', 'false'], { env: { PATH: process.env.PATH, ELECTRON_RUN_AS_NODE: '1' } })
   assert.equal(run.status, 0)
 })
+
+test('the .deb sets up the sandbox helper, also without a known user', () => {
+  const postinst = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'installer', 'linux', 'postinst.sh'), 'utf8')
+  const at = postinst.indexOf('chmod 4755 "$INSTALL_ROOT/chrome-sandbox"')
+  assert.ok(at > 0 && at < postinst.indexOf('exit 0'))
+})
