@@ -1,0 +1,10 @@
+#!/bin/sh
+# Only used inside the AppImage. Its start script asks "unshare -Ur true" whether the
+# system allows Chromium's sandbox and adds --no-sandbox if not (Ubuntu 23.10 and
+# later). It finds this file first, because it puts the app's own folder in front of
+# PATH.
+#
+# The always-on service starts the same AppImage as plain Node (ELECTRON_RUN_AS_NODE),
+# and Node stops on that option. There is no sandbox there, so answer yes.
+[ -n "$ELECTRON_RUN_AS_NODE" ] && exit 0
+exec /usr/bin/unshare "$@"

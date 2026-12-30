@@ -20,6 +20,7 @@ const test = require('node:test')
 const assert = require('node:assert')
 const fs = require('node:fs')
 const path = require('node:path')
+const { spawnSync } = require('node:child_process')
 
 const svc = require('../desktop/src/main/service')
 const TEMPLATE = fs.readFileSync(
@@ -79,4 +80,14 @@ test('the deb maintainer scripts leave the library alone, and survive an upgrade
   assert.match(postinst, /loginctl enable-linger/,
     'without linger this is a login item with extra steps')
   assert.match(postinst, /exit 0/, 'service setup must never fail the package install')
+})
+
+test('the service starts from the AppImage where the sandbox is blocked (Ubuntu)', { skip: process.platform !== 'linux' }, () => {
+  // installer/linux/unshare says why: Node stops on the --no-sandbox the start script adds.
+  const { build } = require('../desktop/package.json')
+  assert.ok(build.linux.extraResources.some((r) => r.from === 'installer/linux/unshare' && r.to === '../unshare'), 'packed next to the app')
+  const file = path.join(__dirname, '..', 'desktop', 'installer', 'linux', 'unshare')
+  assert.ok(fs.statSync(file).mode & 0o100, 'executable')
+  const run = spawnSync(file, ['-Ur', 'false'], { env: { PATH: process.env.PATH, ELECTRON_RUN_AS_NODE: '1' } })
+  assert.equal(run.status, 0)
 })
