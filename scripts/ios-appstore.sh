@@ -257,6 +257,10 @@ if [ ! -d "$ARCHIVE_PATH" ]; then
   exit 1
 fi
 echo "Archive complete: $ARCHIVE_PATH"
+if ! ls -d "$ARCHIVE_PATH"/Products/Applications/*.app/Frameworks/bare-fs* >/dev/null 2>&1; then
+  echo "Error: the app has no native addons and would crash at launch - not uploading it" >&2
+  exit 1
+fi
 
 # ── Export ──────────────────────────────────────────────────────────────────
 echo "Exporting..."

@@ -82,6 +82,9 @@ fi
 # fail when a patch does not apply; without it, it exits 0.
 say "reinstalling packages ON the Mac"
 ssh -o BatchMode=yes "$MAC" "$REMOTE_ENV cd ~/$DEST && CI=1 npm ci --no-audit --no-fund --loglevel=error"
+# npm ci also removed the native addons. pod install puts them back only when
+# package-lock.json changed since its last run, so do it here.
+ssh -o BatchMode=yes "$MAC" "$REMOTE_ENV cd ~/$DEST && node node_modules/react-native-bare-kit/ios/link.mjs >/dev/null"
 
 # build:bare MUST run on macOS. bare-pack --linked bakes the host addon suffix into the
 # bundle (.so on Linux, .dylib on macOS/iOS), so the committed bundle built on the dev
@@ -104,6 +107,10 @@ ssh -o BatchMode=yes "$MAC" "$REMOTE_ENV $UNLOCK cd ~/$DEST/ios && xcodebuild -w
     echo "(full log: /tmp/peartune-ios-build.log, and on the Mac under ios/build/dd)" >&2
     exit 1
   }
+ssh -o BatchMode=yes "$MAC" "ls -d ~/$DEST/ios/build/dd/Build/Products/$CONFIG-iphoneos/PearTune.app/Frameworks/bare-fs* >/dev/null 2>&1" || {
+  echo "the app has no native addons and would crash at launch - not installing it" >&2
+  exit 1
+}
 echo "build ok"
 
 # devicectl, not ideviceinstaller: libimobiledevice is not installed on this Mac and
