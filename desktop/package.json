@@ -69,6 +69,9 @@
       "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}",
       "!**/node_modules/*/{test,__tests__,tests,powered-test,example,examples,docs,doc,.bin}"
     ],
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
     "asar": true,
     "asarUnpack": [
       "**/node_modules/sodium-native/**/*",
@@ -165,6 +168,10 @@
         {
           "from": "installer/linux/peartune-host.service",
           "to": "peartune-host.service"
+        },
+        {
+          "from": "installer/linux/unshare",
+          "to": "../unshare"
         },
         {
           "from": "installer/linux/updater-helper.sh",
