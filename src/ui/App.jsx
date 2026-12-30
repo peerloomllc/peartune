@@ -1649,8 +1649,7 @@ export default function App () {
   async function playBookFromPage (album, parts) {
     let start = parts[0]
     try {
-      const rows = await call('resumeList', { kind: 'book', limit: 200 })
-      const mine = (rows || []).find(r => parts.some(p => p.id === r.trackId))
+      const mine = await call('bookPlace', { trackIds: parts.map(p => p.id) })
       if (mine) start = parts.find(p => p.id === mine.trackId)
     } catch {}
     if (start) playFrom(parts, start)
@@ -2976,7 +2975,7 @@ export default function App () {
       <DownloadScreen
         id={top.id} name={top.name} now={now} onBack={pop}
         onPlay={playFrom} onPlayAll={playAll} onQueue={enqueue} onLong={setMenu}
-        onUnpin={() => unpinAlbum(top.id)}
+        onUnpin={() => unpinAlbum(top.id)} onResumeBook={playBookFromPage}
       />
     )
   } else if (top?.type === 'artist') {
@@ -4678,7 +4677,7 @@ function RequestsView ({ requests, onNew, onRemove }) {
 // A downloaded album's own screen, sourced entirely from the local pin registry - so it
 // renders and plays with NO connection, even from a cold launch. The shim serves each
 // track from disk.
-function DownloadScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, onLong, onUnpin }) {
+function DownloadScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, onLong, onUnpin, onResumeBook }) {
   const [dl, setDl] = useState(null)
   const [err, setErr] = useState(null)
   useEffect(() => {
@@ -4709,8 +4708,8 @@ function DownloadScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, on
           </div>
           {tracks.length > 0 && (
             <Actions
-              onPlay={() => onPlayAll(tracks)}
-              onShuffle={() => onPlayAll(tracks, { shuffled: true })}
+              onPlay={() => (tracks[0].kind === 'book' ? onResumeBook(dl, tracks) : onPlayAll(tracks))}
+              onShuffle={tracks[0].kind === 'book' ? null : () => onPlayAll(tracks, { shuffled: true })}
               onQueue={() => onQueue(tracks)}
             />
           )}

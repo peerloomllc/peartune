@@ -39,6 +39,7 @@ const merge = require('../worklet/merge')
 const catalog = require('../worklet/catalog')
 const { pickRandom } = require('../worklet/mix')
 const { coalesce, clientCall } = require('../worklet/outbox')
+const { mergePlaces, newestPlace } = require('../worklet/places')
 const leaves = require('../worklet/leaves')
 const session = require('../worklet/session')
 const { sessionVerdict } = session
@@ -156,6 +157,9 @@ function demoMode () { return !!demoCatalog }
 // In merged mode the queue is MIXED-host and lives in lib/_merged/ (proposal §6), separate from
 // every single host's queue, so switching between merged and a single library never crosses them.
 const queueFile = () => path.join(mergedMode() ? path.join(LIB_ROOT, MERGED_ID) : libDir(), 'queue.json')
+// The last place heard in each track, for when the host cannot be asked (worklet/places.js).
+// Beside the queue, for the same reason: a merged view's tracks belong to several hosts.
+const placesFile = () => path.join(path.dirname(queueFile()), 'places.json')
 // A read-through cache of THIS device's favorite trackIds. The host is the source of
 // truth (host-as-hub); this only lets the hearts render instantly and offline. Writes
 // still go to the host (favorites need a connection in Phase 1).
@@ -596,6 +600,19 @@ function saveFavCache (g) {
   }))
 }
 
+function loadPlaces () {
+  try { return JSON.parse(fs.readFileSync(placesFile(), 'utf8')) || {} } catch { return {} }
+}
+// Temp file + rename, like the queue: this is rewritten every few seconds while playing.
+function rememberPlaces (rows) {
+  try {
+    fs.mkdirSync(path.dirname(placesFile()), { recursive: true })
+    const tmp = placesFile() + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify(mergePlaces(loadPlaces(), rows)))
+    fs.renameSync(tmp, placesFile())
+  } catch {}
+}
+
 // The MERGED favorites cache (phase 2): the UNION of every host's favorites, cached at lib/_merged so
 // the blended hearts render instantly + offline. Favourites are host-as-hub (each host stores THIS
 // device's favorites for its own items), so the blend is just their union - an id is favorited iff any
@@ -701,7 +718,10 @@ async function flushOutboxFor (libraryId, c) {
   try {
     while (getOutboxFor(libraryId).length) {
       const entry = getOutboxFor(libraryId)[0]
-      const call = clientCall(c, entry)
+      // A save that failed as the link died, after which newer ones got through: sending it now
+      // would move the place back (issue #449).
+      const newer = entry.method === 'resume.set' && loadPlaces()[entry.params.trackId]?.playedAt > entry.params.playedAt
+      const call = newer ? null : clientCall(c, entry)
       if (call) {
         try { await call() } catch { break } // still can't reach the host; keep this + the rest
       }
@@ -3503,8 +3523,8 @@ const methods = {
   // --- resume positions (milestone 3, phase 2) --------------------------------
   //
   // Fire-and-forget saves (the shell calls this on a timer while playing); a failure
-  // is fine, the position is not precious. resumeGet answers 0 offline / on an old
-  // host, so the caller simply starts the track from the top.
+  // is fine, the position is not precious. resumeGet answers from this phone's own copy when
+  // the host cannot be asked, and 0 when neither knows a place.
   async resumeSave ({ trackId, positionMs, durationMs }) {
     // Nowhere to write it: the demo library has no host, and queuing it to an outbox would
     // leave a write on disk aimed at a library that will never exist.
@@ -3515,6 +3535,7 @@ const methods = {
     // now, and made "Continue listening" flip (proposal 2026-07-30-one-device-plays). Riding in
     // the params means the outbox carries it for free; an old host just ignores it.
     const playedAt = Date.now()
+    rememberPlaces([{ trackId, positionMs, durationMs, playedAt }])
     if (mergedMode()) {
       // Route the resume to the track's OWNING host; queue to that host's outbox if it's unreachable,
       // so it syncs when the host reconnects (coalesce keeps only the latest position per track).
@@ -3536,17 +3557,32 @@ const methods = {
 
   async resumeGet ({ trackId }) {
     if (demoMode()) return { positionMs: 0 }
+    // Read BEFORE asking the host: the track is already playing from the top, and its first save
+    // lands on this copy while a dead link is still timing out.
+    const here = loadPlaces()[trackId]
+    const local = here ? { positionMs: here.positionMs, durationMs: here.durationMs } : { positionMs: 0 }
     if (mergedMode()) {
       const c = trackClient(trackId)
       if (c) { try { return await c.resumeGet({ trackId }) } catch {} }
-      return { positionMs: 0 }
+      return local
     }
+    // Not connected: answer now rather than after a dial that can take 20s.
+    if (here && !defaultConnected()) return local
     try {
       await ensureConnected()
       return await mustClient().resumeGet({ trackId })
     } catch {
-      return { positionMs: 0 }
+      return local
     }
+  },
+
+  // Which part of a book to continue: the one this person heard last, or null for the first.
+  async bookPlace ({ trackIds }) {
+    if (demoMode()) return null
+    const local = newestPlace(loadPlaces(), trackIds)
+    if (mergedMode() ? !connectedLibs().size : !defaultConnected()) return local
+    const rows = await methods.resumeList({ kind: 'book', limit: 200 })
+    return rows.find((r) => trackIds.includes(r.trackId)) || local
   },
 
   // The "continue listening" candidate: the most recent resume, RESOLVED to a
@@ -3578,6 +3614,7 @@ const methods = {
         const c = clientFor(lib)
         if (!c) return []
         const rows = await c.resumeList({ kind, limit })
+        rememberPlaces(rows)
         return (rows || []).map((r) => ({ ...r, track: withArt({ ...r.track, libraryId: lib }) }))
       }))
       return settled.filter((x) => x.status === 'fulfilled').flatMap((x) => x.value).sort((a, b) => when(b) - when(a)).slice(0, limit)
@@ -3585,6 +3622,7 @@ const methods = {
     try {
       await ensureConnected()
       const rows = await mustClient().resumeList({ kind, limit })
+      rememberPlaces(rows)
       return (rows || []).map((r) => ({ ...r, track: withArt(r.track) }))
     } catch {
       return []
@@ -4425,7 +4463,8 @@ const methods = {
       id: t.id, title: t.title, artist: t.artist || null, album: t.album || album.name,
       track: t.track ?? null, durationMs: t.durationMs ?? null,
       coverId: t.coverId || album.coverId || album.coverArt || null,
-      suffix: t.suffix || null, size: t.size || 0
+      suffix: t.suffix || null, size: t.size || 0,
+      kind: t.kind || null // a book keeps its place to the last 30 seconds, a song does not
     }))
 
     const pins = loadPins()
@@ -4548,9 +4587,21 @@ const methods = {
   // One downloaded album, straight from the pin registry (no host) - so it renders and
   // plays offline, from a cold launch. Tracks carry loopback art URLs; the shim serves
   // the audio from disk.
-  downloadDetail ({ albumId }) {
-    const p = loadPins()[albumId]
+  async downloadDetail ({ albumId }) {
+    let p = loadPins()[albumId]
     if (!p) return null
+    // Downloaded before a track carried its kind: ask once, the next time we are connected.
+    if (defaultConnected() && (p.tracks || []).some((t) => t.kind === undefined)) {
+      const a = await mustClient().get({ id: albumId, type: 'album' }).catch(() => null)
+      const pins = loadPins()
+      p = pins[albumId]
+      if (!p) return null
+      if (a) {
+        const kinds = new Map((a.tracks || []).map((t) => [t.id, t.kind]))
+        for (const t of p.tracks || []) t.kind = kinds.get(t.id) || null
+        savePins(pins)
+      }
+    }
     return {
       id: p.id, name: p.name, artist: p.artist, coverId: p.coverId,
       art: p.coverId && shim ? shim.artUrlFor(p.coverId) : null,
