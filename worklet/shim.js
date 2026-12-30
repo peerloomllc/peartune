@@ -104,7 +104,7 @@ const MIME = {
   m4a: 'audio/mp4',
   aac: 'audio/aac',
   ogg: 'audio/ogg',
-  opus: 'audio/opus',
+  opus: 'audio/ogg', // the iPhone player refuses audio/opus
   wav: 'audio/wav',
   // An audiobook is an MP4 with a different extension. Served as octet-stream before
   // 2026-09-13, which ExoPlayer sniffs past and iOS may not.
@@ -651,7 +651,8 @@ function createAudioShim ({ log = () => {}, defaultClient = async () => null, qu
     const length = end - start + 1
 
     res.writeHead(partial ? 206 : 200, {
-      'content-type': e.mime || 'application/octet-stream',
+      // Kept on the phone before opus was labeled audio/ogg: the old label was stored with it.
+      'content-type': (e.mime === 'audio/opus' ? MIME.opus : e.mime) || 'application/octet-stream',
       'accept-ranges': 'bytes',
       'content-length': String(length),
       ...(partial ? { 'content-range': `bytes ${start}-${end}/${size}` } : {})
