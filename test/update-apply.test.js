@@ -13,11 +13,19 @@ const os = require('node:os')
 const path = require('node:path')
 const crypto = require('node:crypto')
 
-const { selectAsset, planApply, downloadAndVerify, parseSha256Sidecar, VerifyError } =
+const { selectAsset, planApply, downloadAndVerify, VerifyError } =
   require('../host/update-apply')
+const { signedDigest, SIGNING_KEY } = require('../host/update-verify')
+
+// A key of our own to sign with. The real private key is in no repo.
+const KEYS = crypto.generateKeyPairSync('ed25519')
+const signingKey = KEYS.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+const sign = (text) => crypto.sign(null, Buffer.from(text), KEYS.privateKey).toString('base64')
+// What scripts/release.sh writes beside an artifact: `<hex>  <name>` and its signature.
+const sidecarFor = (name, body) => `${crypto.createHash('sha256').update(body).digest('hex')}  ${name}\n`
 
 // A release shaped like the one scripts/release.sh actually publishes: every
-// desktop artifact, both phone builds, and a .sha256 beside each.
+// desktop artifact, both phone builds, and a .sha256 and its signature beside each.
 const NAMES = [
   'PearTune-1.1.0.AppImage',
   'peartune-desktop_1.1.0_amd64.deb',
@@ -29,7 +37,8 @@ const NAMES = [
 ]
 const ASSETS = NAMES.flatMap(name => ([
   { name, browser_download_url: `https://example.test/${name}` },
-  { name: name + '.sha256', browser_download_url: `https://example.test/${name}.sha256` }
+  { name: name + '.sha256', browser_download_url: `https://example.test/${name}.sha256` },
+  { name: name + '.sha256.sig', browser_download_url: `https://example.test/${name}.sha256.sig` }
 ]))
 
 const UPDATE = { available: true, latest: '1.1.0', current: '1.0.0' }
@@ -69,6 +78,31 @@ test('NO SIDECAR MEANS NO APPLY', () => {
     (e) => e instanceof VerifyError && /sha256 sidecar/.test(e.message))
 })
 
+test('NO SIGNATURE MEANS NO APPLY', () => {
+  const unsigned = ASSETS.filter(a => !a.name.endsWith('.sig'))
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    assert.throws(() => planApply(UPDATE, unsigned, { platform, arch: 'x64', appImage: '' }),
+      (e) => e instanceof VerifyError && /not signed/.test(e.message))
+  }
+})
+
+test('the checksum counts only with our signature, and only for its own file', () => {
+  const name = 'PearTune-Setup-1.1.0.exe'
+  const sidecar = sidecarFor(name, 'bytes')
+  assert.equal(signedDigest({ name, sidecar, signature: sign(sidecar), signingKey }), sidecar.slice(0, 64))
+  assert.throws(() => signedDigest({ name, sidecar, signature: sign(sidecar) }), /not signed by PeerLoom/, 'signed with another key')
+  assert.throws(() => signedDigest({ name, sidecar: sidecarFor(name, 'other'), signature: sign(sidecar), signingKey }), /not signed/)
+  assert.throws(() => signedDigest({ name: 'PearTune-Setup-1.2.0.exe', sidecar, signature: sign(sidecar), signingKey }), /not for/)
+})
+
+test('the key is the one scripts/release.sh signs with', () => {
+  // The shared release script refuses to sign with any other key.
+  const lib = path.join(__dirname, '..', '..', 'peerloom-release', 'release-lib.sh')
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'scripts', 'release.sh'), 'utf8'), /release_sign_checksum "\$_artifact"/)
+  if (!fs.existsSync(lib)) return
+  assert.ok(fs.readFileSync(lib, 'utf8').includes(`RELEASE_SIGNING_PUBLIC="${SIGNING_KEY}"`))
+})
+
 test('planning refuses rather than half-answering', () => {
   assert.throws(() => planApply({ available: false }, ASSETS), /no update available/)
   assert.throws(() => planApply(UPDATE, [], { platform: 'win32' }), /no asset for this platform/)
@@ -80,13 +114,6 @@ test('the plan names the applier the artifact implies', () => {
   assert.equal(planApply(UPDATE, ASSETS, { platform: 'darwin', arch: 'arm64' }).applier, 'macapp')
   assert.equal(planApply(UPDATE, ASSETS, { platform: 'linux', appImage: '/x.AppImage' }).applier, 'appimage')
   assert.equal(planApply(UPDATE, ASSETS, { platform: 'linux', appImage: '' }).applier, 'deb')
-})
-
-test('sidecar parsing takes the digest out of a real shasum line', () => {
-  const d = 'a'.repeat(64)
-  assert.equal(parseSha256Sidecar(`${d}  PearTune-1.1.0.AppImage\n`), d)
-  assert.equal(parseSha256Sidecar('not a digest'), null)
-  assert.equal(parseSha256Sidecar(null), null)
 })
 
 // --- download + verify, against a stubbed fetch --------------------------------
@@ -104,51 +131,50 @@ function stubFetch (bodyByUrl) {
   }
 }
 
-test('a good download verifies and is kept', async () => {
-  const body = 'pretend installer bytes'
-  const digest = crypto.createHash('sha256').update(body).digest('hex')
-  const plan = { name: 'PearTune-Setup-1.1.0.exe', url: 'u://a', sha256Url: 'u://a.sha256' }
+const PLAN = { name: 'PearTune-Setup-1.1.0.exe', url: 'u://a', sha256Url: 'u://a.sha256', sigUrl: 'u://a.sig' }
+
+async function verifyWith (bodies) {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-dl-'))
-  const r = await downloadAndVerify(plan, {
-    workDir,
-    fetchImpl: stubFetch({ 'u://a': body, 'u://a.sha256': `${digest}  ${plan.name}\n` })
-  })
-  assert.equal(r.digest, digest)
-  assert.ok(fs.existsSync(r.file))
-  fs.rmSync(workDir, { recursive: true, force: true })
+  try {
+    const r = await downloadAndVerify(PLAN, { workDir, signingKey, fetchImpl: stubFetch(bodies) })
+    return { ...r, left: fs.readdirSync(workDir) }
+  } catch (e) {
+    e.kept = fs.existsSync(path.join(workDir, PLAN.name))
+    throw e
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true })
+  }
+}
+
+test('a good download verifies and is kept, with its two sidecars', async () => {
+  const sidecar = sidecarFor(PLAN.name, 'pretend installer bytes')
+  const r = await verifyWith({ 'u://a': 'pretend installer bytes', 'u://a.sha256': sidecar, 'u://a.sig': sign(sidecar) })
+  assert.equal(r.digest, sidecar.slice(0, 64))
+  // The .deb helper and the Windows update task check these again.
+  assert.deepEqual(r.left.sort(), [PLAN.name, PLAN.name + '.sha256', PLAN.name + '.sha256.sig'])
 })
 
 test('A TAMPERED DOWNLOAD IS REJECTED AND DELETED', async () => {
   // The one that matters. It must not merely report a problem - it must leave
   // nothing behind for something later to pick up and run.
-  const plan = { name: 'PearTune-Setup-1.1.0.exe', url: 'u://a', sha256Url: 'u://a.sha256' }
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-dl-'))
-  const wrong = crypto.createHash('sha256').update('what we EXPECTED').digest('hex')
-  await assert.rejects(
-    () => downloadAndVerify(plan, {
-      workDir,
-      fetchImpl: stubFetch({ 'u://a': 'TAMPERED BYTES', 'u://a.sha256': `${wrong}  ${plan.name}\n` })
-    }),
-    (e) => e.code === 'VERIFY_FAILED' && /mismatch/.test(e.message))
-  assert.ok(!fs.existsSync(path.join(workDir, plan.name)),
-    'a rejected artifact must not be left on disk')
-  fs.rmSync(workDir, { recursive: true, force: true })
+  const sidecar = sidecarFor(PLAN.name, 'what we EXPECTED')
+  await assert.rejects(verifyWith({ 'u://a': 'TAMPERED BYTES', 'u://a.sha256': sidecar, 'u://a.sig': sign(sidecar) }),
+    (e) => e.code === 'VERIFY_FAILED' && /mismatch/.test(e.message) && !e.kept)
 })
 
-test('a missing or unreadable sidecar refuses, it does not skip verification', async () => {
-  const plan = { name: 'x.exe', url: 'u://a', sha256Url: 'u://missing' }
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-dl-'))
-  await assert.rejects(
-    () => downloadAndVerify(plan, { workDir, fetchImpl: stubFetch({ 'u://a': 'bytes' }) }),
-    (e) => e.code === 'VERIFY_FAILED' && /sidecar http 404/.test(e.message))
+test('a checksum that fits the download but is not signed by us is rejected and deleted', async () => {
+  const sidecar = sidecarFor(PLAN.name, 'bytes')
+  const other = crypto.generateKeyPairSync('ed25519').privateKey
+  for (const sig of [crypto.sign(null, Buffer.from(sidecar), other).toString('base64'), 'nonsense', '']) {
+    await assert.rejects(verifyWith({ 'u://a': 'bytes', 'u://a.sha256': sidecar, 'u://a.sig': sig }),
+      (e) => e.code === 'VERIFY_FAILED' && !e.kept)
+  }
+})
 
-  await assert.rejects(
-    () => downloadAndVerify(plan, {
-      workDir,
-      fetchImpl: stubFetch({ 'u://a': 'bytes', 'u://missing': 'this is not a digest' })
-    }),
-    (e) => e.code === 'VERIFY_FAILED' && /unparseable/.test(e.message))
-  fs.rmSync(workDir, { recursive: true, force: true })
+test('a missing sidecar or signature refuses, it does not skip verification', async () => {
+  const sidecar = sidecarFor(PLAN.name, 'bytes')
+  await assert.rejects(verifyWith({ 'u://a': 'bytes' }), (e) => /http 404/.test(e.message) && !e.kept)
+  await assert.rejects(verifyWith({ 'u://a': 'bytes', 'u://a.sha256': sidecar }), (e) => /http 404/.test(e.message) && !e.kept)
 })
 
 // --- slice 2: the two appliers that need no root -------------------------------
@@ -296,6 +322,27 @@ test('no AppImage path means REFUSE, not swap something else', async () => {
     (e) => e.code === 'NEEDS_MANUAL')
 })
 
+test('the Windows service hands the setup to the update task, sidecars included', async () => {
+  // Its account can only read the program folder, so it installs nothing itself.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-win-'))
+  const updateDir = path.join(dir, 'update')
+  fs.mkdirSync(updateDir)
+  fs.writeFileSync(path.join(updateDir, 'PearTune-Setup-1.0.9.exe'), 'left from last time')
+  const file = path.join(dir, 'PearTune-Setup-1.1.0.exe')
+  for (const ext of ['', '.sha256', '.sha256.sig']) fs.writeFileSync(file + ext, 'x' + ext)
+  const r = recorder()
+  const plan = { applier: 'windows', version: '1.1.0' }
+  const out = await applyUpdate(plan, { file, supervisor: 'windows-service', updateDir, exec: r.exec })
+  assert.deepEqual(r.calls, ['schtasks.exe /Run /TN PearTuneUpdate'])
+  assert.deepEqual(fs.readdirSync(updateDir).sort(), ['', '.sha256', '.sha256.sig'].map(x => 'PearTune-Setup-1.1.0.exe' + x))
+  assert.equal(out.via, 'task')
+
+  // No task on this machine: the operator gets the download, not an error.
+  const noTask = async () => { throw new Error('The system cannot find the file specified.') }
+  await assert.rejects(applyUpdate(plan, { file, supervisor: 'windows-service', updateDir, exec: noTask }), (e) => e.code === 'NEEDS_MANUAL')
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 test('the Windows installer is launched DETACHED, or it kills itself mid-swap', async () => {
   // NSSM reaps its service's whole process tree on stop, and the installer stops
   // the service. A child would be killed part-way through replacing files.
@@ -322,11 +369,20 @@ const { UpdateApplier } = require('../host/update-apply')
 
 const RELEASE = { available: true, latest: '1.1.0', current: '1.0.0', htmlUrl: 'https://gh/releases/v1.1.0', assets: ASSETS }
 
+// Every file of RELEASE by its url. `signedBody` is what the checksums were made from.
+function releaseFiles (body, signedBody = body) {
+  const urls = {}
+  for (const name of NAMES) {
+    const url = `https://example.test/${name}`
+    const sidecar = sidecarFor(name, signedBody)
+    Object.assign(urls, { [url]: body, [url + '.sha256']: sidecar, [url + '.sha256.sig']: sign(sidecar) })
+  }
+  return urls
+}
+
 function applierFor (over = {}) {
   const body = 'installer bytes'
-  const digest = crypto.createHash('sha256').update(body).digest('hex')
-  const urls = {}
-  for (const a of ASSETS) urls[a.browser_download_url] = a.name.endsWith('.sha256') ? `${digest}  x\n` : body
+  const urls = releaseFiles(body)
   const r = recorder({ 'systemctl --user is-active': 'active\n' })
   return {
     calls: r.calls,
@@ -336,6 +392,7 @@ function applierFor (over = {}) {
       target: '/home/tim/PearTune.AppImage',
       exec: r.exec,
       fetchImpl: stubFetch(urls),
+      signingKey,
       ...over
     })
   }
@@ -363,12 +420,11 @@ test('NOTHING HAPPENING MUST NEVER LOOK LIKE IT WORKED', async () => {
 test('a tampered download reports ERROR, distinctly from not-wired', async () => {
   // These are different problems and the dashboard says so: one means the download
   // is wrong, the other means this platform cannot self-apply yet.
-  const urls = {}
-  for (const a of ASSETS) urls[a.browser_download_url] = a.name.endsWith('.sha256') ? `${'b'.repeat(64)}  x\n` : 'TAMPERED'
+  const urls = releaseFiles('TAMPERED', 'what we signed')
   const r = recorder({ 'systemctl --user is-active': 'active\n' })
   const applier = new UpdateApplier({
     getUpdate: () => RELEASE, platform: 'linux', target: '/home/tim/PearTune.AppImage',
-    exec: r.exec, fetchImpl: stubFetch(urls)
+    exec: r.exec, fetchImpl: stubFetch(urls), signingKey
   })
   const s = await applier.apply()
   assert.equal(s.status, 'error')
@@ -465,8 +521,7 @@ test('macOS refuses when it cannot work out where the app lives', async () => {
 
 const { DEB_HELPER } = require('../host/update-apply')
 
-test('the .deb applier hands the DIGEST to the privileged helper', async () => {
-  // The digest crosses the privilege line and root checks it again there.
+test('the .deb applier hands the file to the privileged helper', async () => {
   const r = recorder()
   const out = await applyUpdate({ applier: 'deb', version: '1.1.0' }, {
     file: '/tmp/peartune-desktop_1.1.0_amd64.deb',
@@ -476,7 +531,6 @@ test('the .deb applier hands the DIGEST to the privileged helper', async () => {
     fsImpl: { existsSync: () => true }
   })
   assert.match(r.calls[0], /^pkexec \/opt\/PearTune\/updater-helper\.sh /)
-  assert.match(r.calls[0], new RegExp('c'.repeat(64)), 'the digest must be passed for root to re-verify')
   assert.match(r.calls[0], / tim /, 'the helper needs to know whose user unit to restart')
   assert.equal(out.restarted, true)
   assert.equal(out.via, 'pkexec')
@@ -522,11 +576,14 @@ test('the package ships no polkit rule and removes the one from earlier versions
 test('the helper RE-VERIFIES as root, and restarts LAST', () => {
   const h = fs.readFileSync(
     path.join(__dirname, '..', 'desktop', 'installer', 'linux', 'updater-helper.sh'), 'utf8')
-  const verify = h.indexOf('sha256sum')
+  const copy = h.indexOf('cp "$f" "$WORK/"')
+  const verify = h.indexOf('update-verify.js')
   const install = h.indexOf('dpkg -i')
   const restart = h.indexOf('systemctl --user restart')
-  assert.ok(verify > 0 && install > verify,
-    'the digest must be checked BEFORE dpkg')
+  assert.ok(copy > 0 && verify > copy, 'what is checked must be a copy only root can change')
+  assert.ok(install > verify, 'our signature must be checked BEFORE dpkg')
+  assert.match(h, /Package\)" = peartune-desktop/)
+  assert.match(h, /--compare-versions "\$VERSION" gt/)
   assert.ok(restart > install,
     'restarting tears down the cgroup this helper runs in - any earlier and it could interrupt dpkg')
   assert.match(h, /--no-block/, 'a blocking restart would have systemd kill the helper mid-call')
@@ -553,7 +610,8 @@ const REAL_V1_NAMES = [
 ]
 const REAL_ASSETS = REAL_V1_NAMES.flatMap(name => ([
   { name, browser_download_url: `https://github.test/${name}` },
-  { name: name + '.sha256', browser_download_url: `https://github.test/${name}.sha256` }
+  { name: name + '.sha256', browser_download_url: `https://github.test/${name}.sha256` },
+  { name: name + '.sha256.sig', browser_download_url: `https://github.test/${name}.sha256.sig` }
 ]))
 
 test('the picker handles the REAL release artifact names', () => {
@@ -606,7 +664,8 @@ test('a release whose artifacts DO carry the new version still applies', () => {
   const update = { available: true, latest: '1.0.1', current: '1.0.0' }
   const assets = [
     { name: 'PearTune-1.0.1.AppImage', browser_download_url: 'https://x/a' },
-    { name: 'PearTune-1.0.1.AppImage.sha256', browser_download_url: 'https://x/a.sha256' }
+    { name: 'PearTune-1.0.1.AppImage.sha256', browser_download_url: 'https://x/a.sha256' },
+    { name: 'PearTune-1.0.1.AppImage.sha256.sig', browser_download_url: 'https://x/a.sig' }
   ]
   const plan = planApply(update, assets, { platform: 'linux', arch: 'x64', appImage: '/opt/PearTune.AppImage' })
   assert.equal(plan.name, 'PearTune-1.0.1.AppImage')
@@ -620,7 +679,8 @@ test('an artifact with no version in its name is allowed through', () => {
   const update = { available: true, latest: '1.0.1', current: '1.0.0' }
   const assets = [
     { name: 'PearTune.AppImage', browser_download_url: 'https://x/a' },
-    { name: 'PearTune.AppImage.sha256', browser_download_url: 'https://x/a.sha256' }
+    { name: 'PearTune.AppImage.sha256', browser_download_url: 'https://x/a.sha256' },
+    { name: 'PearTune.AppImage.sha256.sig', browser_download_url: 'https://x/a.sig' }
   ]
   const plan = planApply(update, assets, { platform: 'linux', arch: 'x64', appImage: '/opt/PearTune.AppImage' })
   assert.equal(plan.name, 'PearTune.AppImage')

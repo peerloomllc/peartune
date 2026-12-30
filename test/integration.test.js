@@ -1661,7 +1661,8 @@ test('per-person folders: a narrowing lands on a LIVE connection, and only that 
   const aKey = z32.encode(a.client.keyPair.publicKey)
   const wide = await a.client.list({ type: 'tracks' })
   assert.equal(wide.items.length, 3, 'the wide library: root track + Kids + Rock')
-  const rock = wide.items.find(x => x.path === 'Rock/anthem.mp3')
+  const pathOf = (x) => host.adapter.tracks.get(x.id).path
+  const rock = wide.items.find(x => pathOf(x) === 'Rock/anthem.mp3')
 
   const sam = await host.grants.addPerson('Sam')
   await host.assignDevice(aKey, sam.id)
@@ -1677,7 +1678,7 @@ test('per-person folders: a narrowing lands on a LIVE connection, and only that 
 
   // The very next call is filtered - A never reconnected.
   const narrow = await a.client.list({ type: 'tracks' })
-  assert.deepEqual(narrow.items.map(x => x.path), ['Kids/lullaby.mp3'])
+  assert.deepEqual(narrow.items.map(pathOf), ['Kids/lullaby.mp3'])
   assert.equal(await a.client.get({ id: rock.id }), null, 'a hidden id is no such track')
   await assert.rejects(
     withTimeout(a.client.stream({ trackId: rock.id }), 4000),
@@ -1725,7 +1726,7 @@ test('per-person folders: a window opened with paths mints an already-narrow gra
 
   // The FIRST thing this device ever hears is already the narrow library.
   const { items } = await client.list({ type: 'tracks' })
-  assert.deepEqual(items.map(x => x.path), ['Kids/lullaby.mp3'])
+  assert.deepEqual(items.map(x => host.adapter.tracks.get(x.id).path), ['Kids/lullaby.mp3'])
 
   const row = await host.grants.get(z32.encode(client.keyPair.publicKey))
   assert.deepEqual(row.paths, [{ root: host.adapter.roots[0], rel: 'Kids' }], 'the narrowing is on the grant from birth')

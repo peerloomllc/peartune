@@ -19,7 +19,7 @@ const helper = SCRIPT.match(/^_carry_forward_desktop\(\) \{[\s\S]*?^\}$/m)[0]
 const INSTALLERS = ['PearTune-1.0.10.AppImage', 'peartune-desktop_1.0.10_amd64.deb', 'PearTune-Setup-1.0.10.exe',
   'PearTune-1.0.10.dmg', 'PearTune-1.0.10-arm64.dmg']
 
-function fakeRelease ({ badSum = null, noSum = null } = {}) {
+function fakeRelease ({ badSum = null, noSum = null, signed = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carry-dt-'))
   const files = path.join(dir, 'files')
   fs.mkdirSync(files)
@@ -32,6 +32,9 @@ function fakeRelease ({ badSum = null, noSum = null } = {}) {
     const hash = name === badSum ? '0'.repeat(64) : crypto.createHash('sha256').update(body).digest('hex')
     fs.writeFileSync(path.join(files, name + '.sha256'), `${hash}  ${name}\n`)
     assets.push({ name: name + '.sha256', browser_download_url: `file://${files}/${name}.sha256` })
+    if (!signed) continue
+    fs.writeFileSync(path.join(files, name + '.sha256.sig'), 'a signature')
+    assets.push({ name: name + '.sha256.sig', browser_download_url: `file://${files}/${name}.sha256.sig` })
   }
   const api = path.join(dir, 'api', 'repos', 'o', 'r', 'releases')
   fs.mkdirSync(api, { recursive: true })
@@ -54,6 +57,11 @@ test('with nothing built, every installer and its checksum comes across, and not
   assert.deepEqual(out.filter(n => !n.endsWith('.sha256')).sort(), [...INSTALLERS].sort())
   for (const n of INSTALLERS) assert.ok(out.includes(n + '.sha256'), n + ' lost its checksum')
   assert.ok(!out.some(n => n.endsWith('.apk')), 'the APK has its own carry-forward')
+})
+
+test('the signature comes across with its installer', () => {
+  const out = carry(fakeRelease({ signed: true }))
+  for (const n of INSTALLERS) assert.ok(out.includes(n + '.sha256.sig'), n + ' lost its signature')
 })
 
 test('a platform built this run is not carried over its fresh build', () => {

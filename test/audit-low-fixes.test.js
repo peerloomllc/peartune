@@ -40,7 +40,8 @@ test('UpdateApplier.apply preserves running state if update.available flips fals
           latest: '1.2.0',
           assets: [
             { name: 'peartune-host-1.2.0-x86_64.AppImage', browser_download_url: 'http://x/a' },
-            { name: 'peartune-host-1.2.0-x86_64.AppImage.sha256', browser_download_url: 'http://x/a.sha256' }
+            { name: 'peartune-host-1.2.0-x86_64.AppImage.sha256', browser_download_url: 'http://x/a.sha256' },
+            { name: 'peartune-host-1.2.0-x86_64.AppImage.sha256.sig', browser_download_url: 'http://x/a.sha256.sig' }
           ]
         }
       : { available: false },

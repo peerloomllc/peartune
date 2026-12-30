@@ -31,6 +31,9 @@ services:
       PEARTUNE_NAME: "My Library"
       PEARTUNE_DATA: /data
       PEARTUNE_MUSIC: /music
+      # Optional: run as a normal user (its `id -u` and `id -g`) instead of root. That user
+      # needs to be able to read your music.
+      # PEARTUNE_RUN_AS: "1000:1000"
       # Optional: set your own dashboard password. Unset on a 0.0.0.0 bind = one is
       # generated on first run (printed to the logs, saved to /data).
       PEARTUNE_PASSWORD: "${PEARTUNE_PASSWORD:-}"

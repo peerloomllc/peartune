@@ -22,8 +22,8 @@ test('the service runs the Electron binary AS NODE', () => {
     'the service must run the binary in Node mode or it is a GUI app in session 0')
 })
 
-test('data and music are passed as ENV, because LocalSystem has no user profile', () => {
-  // %USERPROFILE% inside a LocalSystem service is the SYSTEM profile, not the
+test('data and music are passed as ENV, because the service has a profile of its own', () => {
+  // %USERPROFILE% inside the service is its own account's profile, not the
   // person's - so a host relying on it looks for music in the wrong place and
   // opens the wrong data dir.
   assert.match(NSH, /PEARTUNE_DATA=\$2/, 'the library path must be handed to the service explicitly')
@@ -52,10 +52,15 @@ test('every PearTune.exe invocation that runs a .js sets ELECTRON_RUN_AS_NODE', 
   // migration, no service, and no error, because it hung rather than failed. /S made
   // it invisible. The service's own env was set correctly; this one call was missed.
   const lines = NSH.split('\n').filter(l => !l.trim().startsWith(';'))
-  const runsScript = lines.filter(l => /PearTune\.exe"?\s+"?\$INSTDIR[^']*\.js/.test(l) && !/AppParameters/.test(l))
-  for (const l of runsScript) {
-    assert.match(l, /ELECTRON_RUN_AS_NODE=1/,
-      `this launches the GUI app and hangs the installer forever:\n    ${l.trim()}`)
+  // The installer sets it for itself around the call, and clears it after: with it still
+  // set, "Run PearTune" on the last page would start Node instead of the app.
+  const at = (re, from = 0) => lines.findIndex((l, i) => i >= from && re.test(l))
+  const runs = lines.map((l, i) => [l, i]).filter(([l]) => /PearTune\.exe"?\s+"?\$INSTDIR[^']*\.js/.test(l) && !/AppParameters/.test(l))
+  assert.equal(runs.length, 1, 'the account setup')
+  for (const [l, i] of runs) {
+    const set = at(/SetEnvironmentVariable\(t "ELECTRON_RUN_AS_NODE", t "1"\)/)
+    const cleared = at(/SetEnvironmentVariable\(t "ELECTRON_RUN_AS_NODE", p 0\)/, i)
+    assert.ok(set !== -1 && set < i && cleared !== -1, `this launches the GUI app and hangs the installer forever:\n    ${l.trim()}`)
   }
 })
 
@@ -144,4 +149,127 @@ test('the build config actually ships what the installer calls, and elevates', (
   // install. It also means the Windows install is now elevated, which is why the
   // update-apply proposal needed amending.
   assert.equal(PKG.build.nsis.perMachine, true, 'registering a service requires an elevated, per-machine install')
+})
+
+test('AN UPDATE KEEPS THE FOLDERS THE SERVICE ALREADY USES', () => {
+  // The dashboard's update runs the installer as SYSTEM, whose %APPDATA% is not the
+  // person's, and the old uninstaller removes the service before customInstall runs. So
+  // the folders are read in customInit and win over the defaults.
+  const init = NSH.slice(NSH.indexOf('!macro customInit'), NSH.indexOf('!macroend', NSH.indexOf('!macro customInit')))
+  assert.match(init, /AppEnvironmentExtra/)
+  assert.match(init, /ReadRegStr \$svcData/)
+  assert.match(init, /ReadRegStr \$svcMusic/)
+  const install = NSH.slice(NSH.indexOf('!macro customInstall'))
+  assert.ok(install.indexOf('StrCpy $2 $svcData') > install.indexOf('StrCpy $2 "$3\\peartune-desktop\\data"'))
+  assert.ok(install.indexOf('StrCpy $2 $svcData') < install.indexOf('PEARTUNE_DATA=$2'))
+})
+
+test('the service gets its own account only after its folders are open to it', () => {
+  const install = NSH.slice(NSH.indexOf('!macro customInstall'))
+  const setup = install.indexOf('windows.js" setup "$2" "$5"')
+  const account = install.indexOf('obj= "NT SERVICE\\${SVC_NAME}"')
+  assert.ok(setup > 0 && account > setup)
+  assert.match(install.slice(setup, account), /\$\{If\} \$0 == 0/, 'a failed setup must leave the service running as before')
+  assert.ok(account < install.indexOf('nssm.exe" start'))
+})
+
+// --- desktop/src/main/windows.js and windows-update.js, with the commands recorded ---
+
+const os = require('node:os')
+const crypto = require('node:crypto')
+const Module = require('node:module')
+
+// desktop/vendor/ is a build-time copy of host/ (desktop/scripts/prepack.js), so read the source.
+const HOST = path.join(__dirname, '..', 'host')
+const resolve = Module._resolveFilename
+Module._resolveFilename = function (id, ...rest) {
+  return resolve.call(this, id.startsWith('../../vendor/host/') ? path.join(HOST, id.slice('../../vendor/host/'.length)) : id, ...rest)
+}
+const win = require('../desktop/src/main/windows')
+const { stageUpdate } = require('../desktop/src/main/windows-update')
+Module._resolveFilename = resolve
+
+test('the account id is the one Windows makes from the service name', () => {
+  // `sc.exe showsid TrustedInstaller`, the same on every Windows.
+  assert.equal(win.serviceSid('TrustedInstaller'), 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+})
+
+function setupIn (dir, { source, exec, ...over } = {}) {
+  const dataDir = path.join(dir, 'data')
+  fs.mkdirSync(dataDir, { recursive: true })
+  if (source) fs.writeFileSync(path.join(dataDir, 'source.json'), JSON.stringify(source))
+  const calls = []
+  win.setup({
+    dataDir,
+    musicDir: 'C:\\Users\\A\\Music',
+    programData: path.join(dir, 'pd'),
+    programFiles: 'C:\\Program Files',
+    exe: 'C:\\Program Files\\PearTune\\PearTune.exe',
+    exec: (cmd, args, opts) => { calls.push([cmd, ...args].join(' ')); if (exec) exec(cmd, args, opts) },
+    log: () => {},
+    ...over
+  })
+  return calls
+}
+
+test('setup opens the library to the service, and every music folder in use for reading only', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-win-'))
+  const calls = setupIn(dir, { source: { version: 2, active: 'folder', sources: { folder: { roots: ['D:\\Songs', 'E:\\Books'] } } } })
+  const grants = calls.filter(c => c.startsWith('icacls.exe'))
+  assert.match(grants[0], /data \/grant \*S-1-5-80-[\d-]+:\(OI\)\(CI\)M /)
+  for (const folder of ['C:\\Users\\A\\Music', 'D:\\Songs', 'E:\\Books']) {
+    assert.ok(grants.some(c => c.startsWith(`icacls.exe ${folder} /grant *${win.SID}:(OI)(CI)RX`)), folder)
+  }
+  assert.equal(calls.filter(c => c.startsWith('powershell.exe')).length, 1, 'the update task')
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('a music folder that cannot be opened does not stop the setup, the library folder does', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-win-'))
+  const calls = setupIn(dir, { exec: (cmd, args) => { if (/Music$/.test(args[0])) throw new Error('Access is denied.') } })
+  assert.ok(calls.some(c => c.startsWith('powershell.exe')))
+  assert.throws(() => setupIn(dir, { exec: (cmd, args) => { if (/data$/.test(args[0])) throw new Error('Access is denied.') } }), /denied/)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('no update task for a PearTune outside Program Files', () => {
+  const programFiles = 'C:\\Program Files'
+  const register = (exe) => win.registerUpdateTask({ exe, script: 's.js', programFiles, exec: () => {} })
+  register('C:\\Program Files\\PearTune\\PearTune.exe')
+  for (const exe of ['D:\\Apps\\PearTune\\PearTune.exe', 'C:\\Program Files2\\PearTune.exe', 'C:\\Program Files\\..\\Apps\\PearTune.exe']) {
+    assert.throws(() => register(exe), /outside Program Files/)
+  }
+})
+
+test('the update task installs only a newer setup that we signed, from a copy', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-win-'))
+  const from = path.join(dir, 'update'); const stage = path.join(dir, 'stage')
+  const keys = crypto.generateKeyPairSync('ed25519')
+  const signingKey = keys.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+  const leave = (name, body, signed = body) => {
+    fs.rmSync(from, { recursive: true, force: true })
+    fs.mkdirSync(from)
+    const sidecar = `${crypto.createHash('sha256').update(signed).digest('hex')}  ${name}\n`
+    fs.writeFileSync(path.join(from, name), body)
+    fs.writeFileSync(path.join(from, name + '.sha256'), sidecar)
+    fs.writeFileSync(path.join(from, name + '.sha256.sig'), crypto.sign(null, Buffer.from(sidecar), keys.privateKey).toString('base64'))
+  }
+  const run = () => stageUpdate({ from, stage, current: '1.1.17', signingKey, exec: () => {} })
+  const ready = () => fs.existsSync(path.join(stage, 'setup.exe'))
+
+  leave('PearTune-Setup-1.1.18.exe', 'new')
+  await run()
+  assert.equal(fs.readFileSync(path.join(stage, 'setup.exe'), 'utf8'), 'new')
+
+  leave('PearTune-Setup-1.1.18.exe', 'changed', 'new')
+  await assert.rejects(run(), /mismatch/)
+  assert.equal(ready(), false)
+
+  leave('PearTune-Setup-1.1.17.exe', 'same version')
+  await assert.rejects(run(), /not newer/)
+  assert.equal(ready(), false)
+
+  leave('something.exe', 'x')
+  await assert.rejects(run(), /no setup/)
+  fs.rmSync(dir, { recursive: true, force: true })
 })

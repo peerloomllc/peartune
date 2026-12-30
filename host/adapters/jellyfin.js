@@ -26,6 +26,7 @@ const { Readable } = require('stream')
 const { trackId } = require('../../protocol/ids')
 const { hasFfmpeg, spawnTranscode } = require('../transcode')
 const { FULL_SORTS } = require('./sort')
+const { typePath } = require('./type-path')
 const { parsePlain, fromTimedLines } = require('../lyrics')
 const { makeGain } = require('../../protocol/gain')
 
@@ -223,9 +224,7 @@ class JellyfinAdapter {
 
     const media = item.MediaSources?.[0] || {}
     // The file's own path. Requested in TRACK_FIELDS since the adapter was written and never
-    // mapped - it is where the real extension lives (below), and it lets the shim's fallbacks
-    // (suffix from the path, a real mime) work for a Jellyfin track the way they do for a
-    // folder one.
+    // mapped - it is where the real extension lives (below). Only the extension is sent on.
     const filePath = item.Path || media.Path || null
 
     return {
@@ -247,7 +246,7 @@ class JellyfinAdapter {
       // (a stray single) falls back to its own image, which Jellyfin will happily
       // serve from the embedded tag.
       coverId: item.AlbumId || (item.ImageTags?.Primary ? item.Id : null),
-      path: filePath,
+      path: typePath(extOf(filePath)),
       // THE EXTENSION, NOT THE CONTAINER. The quality policy's unplayable list keys on the
       // file suffix (a .wma must transcode whatever the setting says, Android cannot decode
       // it), and until 2026-08-29 this reported Jellyfin's CONTAINER name - `asf` for a WMA -

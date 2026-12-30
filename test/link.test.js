@@ -74,13 +74,32 @@ test('CROSS-REJECT: other apps\' links must not parse as PearTune pairing links'
     'https://peerloomllc.com/circle/join?circle=abc',
     'pear://peartune/join?rv=' + z32.encode(rv), // right app, WRONG path
     'pear://peartunes/pair?rv=' + z32.encode(rv), // lookalike host
-    'https://peerloomllc.com/peartune/pair?rv=' + z32.encode(rv)
+    'https://peerloomllc.com.example.com/peartune/pair#v=1&rv=' + z32.encode(rv),
+    'https://example.com/peartune/pair#v=1&rv=' + z32.encode(rv),
+    'https://peerloomllc.com/peartune/pairs#v=1&rv=' + z32.encode(rv),
+    'https://peerloomllc.com/peartune/pair/more#v=1&rv=' + z32.encode(rv),
+    'https://peerloomllc.com/pearlist/join#v=1&rv=' + z32.encode(rv),
+    'https://peerloomllc.com/peartune/pair'
   ]
 
   for (const link of foreign) {
     assert.throws(() => parseLink(link), /invalid PearTune pairing link/, `should reject: ${link}`)
     assert.equal(isPairLink(link), false, `isPairLink should be false: ${link}`)
   }
+})
+
+test('the web form of a link says the same as the app form', () => {
+  const link = encodeLink({ rv, hostKey, name: 'Rock & Roll', owner: true })
+  const params = link.slice(link.indexOf('?') + 1)
+  for (const web of [`#${params}`, `?${params}`, `/#${params}`, `?from=mail#${params}`]) {
+    const url = 'https://peerloomllc.com/peartune/pair' + web
+    assert.equal(isPairLink(url), true, web)
+    assert.deepEqual(parseLink(url), parseLink(link), web)
+  }
+})
+
+test('the host still shows the form every released phone reads', () => {
+  assert.ok(encodeLink({ rv, hostKey }).startsWith('pear://peartune/pair?'))
 })
 
 test('rejects an unsupported version', () => {
@@ -113,4 +132,12 @@ test('rejects non-strings and junk', () => {
   assert.throws(() => parseLink(null), /must be a string/)
   assert.throws(() => parseLink(''), /invalid PearTune pairing link/)
   assert.throws(() => parseLink('pear://peartune/pair'), /invalid PearTune pairing link/)
+})
+
+test('Android offers PearTune for its own links only', () => {
+  // android/ is generated from app.json, and prebuild adds schemes but never removes one.
+  const manifest = require('fs').readFileSync(require('path').join(__dirname, '..', 'android/app/src/main/AndroidManifest.xml'), 'utf8')
+  const pear = manifest.match(/<data android:scheme="pear"[^>]*>/g)
+  assert.deepEqual(pear, ['<data android:scheme="pear" android:host="peartune" android:pathPrefix="/pair"/>'])
+  assert.match(manifest, /android:autoVerify="true"[\s\S]*android:host="peerloomllc.com" android:pathPrefix="\/peartune\/pair"/)
 })

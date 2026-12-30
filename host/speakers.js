@@ -29,7 +29,9 @@ const SECRETS = ['token', 'voiceToken']
 // ledStyle is 'off' | 'solid' | 'pulse' - the Voice PE light ring indicator. Host-local
 // display config with no cross-peer effect: it changes one optional block in the Home
 // Assistant package we generate and nothing else.
-const FIELDS = ['enabled', 'baseUrl', 'token', 'voiceEnabled', 'voiceToken', 'voiceKey', 'voiceEntityId', 'haConfigDir', 'ledStyle']
+// castAddress is which of this machine's addresses speakers are given. Empty means
+// PearTune picks (host/lan-address.js).
+const FIELDS = ['enabled', 'baseUrl', 'token', 'voiceEnabled', 'voiceToken', 'voiceKey', 'voiceEntityId', 'haConfigDir', 'ledStyle', 'castAddress']
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8123'
 
@@ -163,6 +165,7 @@ class Speakers {
       // 'off' when unset, so the dashboard's select always has a value to show rather
       // than falling to an empty option the operator never chose.
       ledStyle: c.ledStyle || 'off',
+      castAddress: c.castAddress || '',
       haConfigDir: this.haConfigDir,
       // Whether we could actually write there right now, so the dashboard can offer the
       // button only when it would work rather than after it fails.

@@ -51,14 +51,16 @@ test('a FILE input with an offset matches the folder adapter contract', { skip: 
   assert.ok(tail.length > 0 && tail.length < full.length)
 })
 
-// An Audiobookshelf file is behind a Bearer token, and a book's index is often at the END of
-// its m4b, which ffmpeg can only reach by seeking. So the transcode reads the URL itself (not a
-// pipe) and sends the header (proposal 2026-09-13-audiobookshelf-books-source).
-test('an HTTP input with headers transcodes an index-at-the-end m4b, and seeks', { skip: !HAS_FFMPEG && 'ffmpeg not installed' }, async (t) => {
+// An Audiobookshelf file is behind a login, and a book's index is often at the END of its
+// m4b, which ffmpeg can only reach by seeking. So it reads from an address on this machine
+// (host/local-source.js), and the login stays in our process.
+test('a file behind a login transcodes through a local address, seeks, and ffmpeg never gets the login', { skip: !HAS_FFMPEG && 'ffmpeg not installed' }, async (t) => {
   const http = require('http')
+  const { execFileSync } = require('child_process')
+  const { localSource } = require('../host/local-source')
   const m4b = fs.readFileSync(path.join(__dirname, 'fixtures', 'chapters', 'end-index.m4b'))
   const server = http.createServer((req, res) => {
-    if (req.headers.authorization !== 'Bearer secret') { res.writeHead(401); return res.end() }
+    if (req.headers.authorization !== 'Bearer secret-token') { res.writeHead(401); return res.end() }
     const r = (req.headers.range || '').match(/bytes=(\d+)-(\d*)/)
     if (!r) { res.writeHead(200, { 'content-type': 'audio/mp4', 'content-length': m4b.length, 'accept-ranges': 'bytes' }); return res.end(m4b) }
     const start = Number(r[1]); const end = r[2] ? Number(r[2]) : m4b.length - 1
@@ -67,13 +69,21 @@ test('an HTTP input with headers transcodes an index-at-the-end m4b, and seeks',
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => server.close())
-  const url = `http://127.0.0.1:${server.address().port}/api/items/x/file/1`
-  const headers = { Authorization: 'Bearer secret' }
+  const upstream = `http://127.0.0.1:${server.address().port}/api/items/x/file/1`
+  const open = (range) => fetch(upstream, { headers: { authorization: 'Bearer secret-token', ...(range ? { range } : {}) } })
 
-  const full = await drain(spawnTranscode(url, { format: 'mp3', bitrate: 64, headers }))
-  const tail = await drain(spawnTranscode(url, { format: 'mp3', bitrate: 64, headers, timeOffsetMs: 2000 }))
-  assert.ok(full.length > 0, 'nothing came out with the header')
+  const src = await localSource(open)
+  const run = spawnTranscode(src.url, { format: 'mp3', bitrate: 64 })
+  // Our own children only: other programs on this machine are none of this test's business.
+  const args = execFileSync('ps', ['-o', 'args=', '--ppid', String(process.pid)], { encoding: 'utf8' })
+  assert.match(args, /ffmpeg/)
+  assert.doesNotMatch(args, /secret-token/)
+  const full = await drain(run)
+  const tail = await drain(spawnTranscode(src.url, { format: 'mp3', bitrate: 64, timeOffsetMs: 2000 }))
+  assert.ok(full.length > 0, 'nothing came out')
   assert.ok(tail.length > 0 && tail.length < full.length, `seek did not shorten it: ${tail.length} vs ${full.length}`)
-  const refused = await drain(spawnTranscode(url, { format: 'mp3', bitrate: 64 }))
-  assert.equal(refused.length, 0, 'without the header the server refuses and nothing plays')
+
+  assert.equal((await fetch(new URL('/other', src.url))).status, 404, 'only the one address is served')
+  src.close()
+  await assert.rejects(fetch(src.url), 'and it is gone afterwards')
 })

@@ -473,7 +473,7 @@ test('albums advertise an "added" sort, and it floats the newest file to the top
   assert.ok(sorts.albums.keys.includes('added'), 'the added album sort is advertised')
 
   const rel = path.relative(MUSIC, bumped)
-  const track = (await a.list({ type: 'tracks' })).items.find(t => t.path === rel)
+  const track = (await a.list({ type: 'tracks' })).items.find(t => a.tracks.get(t.id).path === rel)
   assert.ok(track, 'the bumped file is in the library')
 
   const desc = (await a.list({ type: 'albums', sort: 'added', order: 'desc' })).items
@@ -509,7 +509,7 @@ test('an album carries its addedAt to the CLIENT, not just to the local sort', a
 
   // And it is the NEWEST file in the album, so a bumped track re-dates its album.
   const rel = path.relative(MUSIC, bumped)
-  const track = (await a.list({ type: 'tracks' })).items.find(t => t.path === rel)
+  const track = (await a.list({ type: 'tracks' })).items.find(t => a.tracks.get(t.id).path === rel)
   const bumpedAlbum = albums.find(al => al.id === track.albumId)
   assert.equal(bumpedAlbum.addedAt, recent.getTime(), 'the album is dated by its newest file')
 
@@ -519,6 +519,28 @@ test('an album carries its addedAt to the CLIENT, not just to the local sort', a
   const tracks = (await a.list({ type: 'tracks' })).items
   for (const t of tracks) assert.equal(typeof t.addedAt, 'number', `${t.title} carries addedAt`)
   assert.equal(track.addedAt, recent.getTime(), 'a track is dated by its own file, not its album')
-  const others = tracks.filter(t => t.path !== rel)
+  const others = tracks.filter(t => t.id !== track.id)
   assert.ok(others.length && others.every(t => t.addedAt === old.getTime()), 'the untouched files keep their own date')
+})
+
+// --- damaged files -----------------------------------------------------------
+
+test('an .m4a with stray bytes at its end or its end missing keeps its tags', { skip: !HAS_FFMPEG && 'ffmpeg not installed' }, async (t) => {
+  // music-metadata 11.16 throws on both, where earlier versions gave the tags. Without them
+  // the song would leave its album after an update.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-damaged-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const whole = path.join(dir, 'whole.m4a')
+  require('child_process').execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=440:duration=3', '-metadata', 'title=Song', '-metadata', 'artist=Band',
+    '-metadata', 'album=Record', '-c:a', 'aac', '-movflags', '+faststart', whole])
+  const bytes = fs.readFileSync(whole)
+  fs.writeFileSync(path.join(dir, 'stray.m4a'), Buffer.concat([bytes, Buffer.from('junkjunkjunk')]))
+  fs.writeFileSync(path.join(dir, 'cut.m4a'), bytes.subarray(0, bytes.length - 5000))
+  fs.writeFileSync(path.join(dir, 'noise.m4a'), Buffer.alloc(4000, 0x5a))
+
+  const a = new FolderAdapter({ root: dir, libraryId: LIB })
+  await a.scan()
+  const titles = Object.fromEntries([...a.tracks.values()].map(x => [x.path, [x.title, x.album]]))
+  for (const f of ['whole.m4a', 'stray.m4a', 'cut.m4a']) assert.deepEqual(titles[f], ['Song', 'Record'], f)
+  assert.equal(titles['noise.m4a'][0], 'noise', 'a file with nothing to read keeps its file name')
 })

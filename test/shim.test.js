@@ -116,3 +116,8 @@ test('track URLs are untouched by any of this', () => {
   assert.deepEqual(parseUrl('/t/abc123'), { kind: 'track', libraryId: null, id: 'abc123', timeOffsetMs: 0 })
   assert.equal(parseUrl('/t/_g1/abc123'), null) // not a real form, and must not silently route
 })
+
+test('a picture address with broken escapes is refused, it does not throw', () => {
+  for (const url of ['/art/%', '/art/lib9/%E0%A4%A', '/art/_g2/%zz?size=300']) assert.equal(parseUrl(url), null, url)
+  assert.deepEqual(parseUrl('/art/lib9/al%2F1?size=300'), { kind: 'art', libraryId: 'lib9', id: 'al/1', size: 300 })
+})

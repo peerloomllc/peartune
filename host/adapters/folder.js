@@ -28,6 +28,7 @@ const { Readable } = require('stream')
 const { entryKind } = require('../dirent')
 const { trackId, groupId } = require('../../protocol/ids')
 const { TRACK_CMP, ALBUM_CMP, ARTIST_CMP, GENRE_CMP, FULL_SORTS, sortRows } = require('./sort')
+const { typePath } = require('./type-path')
 const { visibleTo, locate, normalRel } = require('../visibility')
 
 
@@ -82,6 +83,21 @@ let _mm = null
 function metadata () {
   if (!_mm) _mm = import('music-metadata')
   return _mm
+}
+
+// The tags of a file, also of one that is damaged after its tags: an .m4a that was cut off
+// or has stray bytes at its end still says what song it is. music-metadata 11.16 throws for
+// those, so what it had read by then counts, as long as it names something.
+async function readTags (file, opts) {
+  const { parseFile } = await metadata()
+  let read = null
+  try {
+    return await parseFile(file, { ...opts, observer: (e) => { read = e.metadata } })
+  } catch (e) {
+    const c = read?.common
+    if (c?.title || c?.artist || c?.album) return read
+    throw e
+  }
 }
 
 const clean = (s) => {
@@ -185,7 +201,8 @@ class FolderAdapter {
     let st
     try {
       st = await fsp.stat(root)
-    } catch {
+    } catch (e) {
+      if (e.code === 'EACCES' || e.code === 'EPERM') throw new Error(unreadable(root))
       const visible = await visibleMounts()
       throw new Error(
         `${root} does not exist inside the PearTune container. Only folders MOUNTED into the container are visible` +
@@ -193,6 +210,13 @@ class FolderAdapter {
       )
     }
     if (!st.isDirectory()) throw new Error(`${root} is a file, not a folder.`)
+    // Opened as well, because a folder can exist without us being allowed to look inside.
+    // The scan would call that an empty library.
+    try {
+      await (await fsp.opendir(root)).close()
+    } catch {
+      throw new Error(unreadable(root))
+    }
   }
 
   async scan () {
@@ -332,7 +356,6 @@ class FolderAdapter {
 
     let md = null
     try {
-      const { parseFile } = await metadata()
       // skipCovers, and it is load-bearing: the picture frames are the bulk of a
       // tag, and holding 1358 of them in memory to build a track list would cost
       // hundreds of megabytes for artwork nobody has asked to look at. Art is
@@ -343,7 +366,7 @@ class FolderAdapter {
       // a headerless CBR MP3 is estimated below from bitrate and size. Reading
       // every byte of a 200GB library at boot to be exact about a number we show
       // in small grey text is not a trade worth making.
-      md = await parseFile(abs, { duration: false, skipCovers: true })
+      md = await readTags(abs, { duration: false, skipCovers: true })
     } catch (e) {
       // A corrupt or exotic file still EXISTS and still plays. Losing a track
       // because we could not read its tags would be the tag reader making the
@@ -574,12 +597,12 @@ class FolderAdapter {
     }
   }
 
-  // The wire shape. `absPath` is ours alone: handing every phone the host's
-  // filesystem layout would be a needless little information leak.
+  // The wire shape. `absPath` and the real `path` are ours alone, a phone gets the file
+  // ending in place of the path (see type-path.js).
   _pub (t) {
     if (!t) return null
     const { absPath, ...pub } = t
-    return pub
+    return { ...pub, path: typePath(t.suffix) }
   }
 
   // --- per-person folders (proposal 2026-08-31) ------------------------------
@@ -678,8 +701,6 @@ class FolderAdapter {
     return {
       source: this.kind,
       sourceName: 'Folder',
-      root: this.root, // the primary, for anything still expecting a single root
-      roots: this.roots,
       tracks: this.tracks.size,
       albums: this.albums.size,
       artists: this.artists.size,
@@ -927,8 +948,7 @@ class FolderAdapter {
       const t = this.tracks.get(tid)
       if (!t) continue
       try {
-        const { parseFile } = await metadata()
-        const md = await parseFile(t.absPath, { duration: false })
+        const md = await readTags(t.absPath, { duration: false })
         const pic = md.common?.picture?.[0]
         if (pic?.data?.length) return Buffer.from(pic.data)
       } catch {}
@@ -1037,6 +1057,14 @@ const SYSTEM_DIRS = new Set([
   'usr', 'var', 'run', 'tmp', 'boot', 'root', 'app'
 ])
 
+// What to tell the operator about a folder we may not read. On Windows the tray app can
+// give the service that right (desktop/src/main/windows.js).
+function unreadable (dir) {
+  return process.platform === 'win32'
+    ? `PearTune may not read ${dir}. Click the PearTune icon next to the clock, choose "Let PearTune read a folder" and pick this folder.`
+    : `${dir} cannot be read inside the PearTune container.`
+}
+
 async function visibleMounts () {
   try {
     const entries = await fsp.readdir('/', { withFileTypes: true })
@@ -1102,4 +1130,4 @@ function gainFromTags (md) {
   })
 }
 
-module.exports = { FolderAdapter, AUDIO_EXT, visibleMounts, normalizeRoots }
+module.exports = { FolderAdapter, AUDIO_EXT, visibleMounts, unreadable, normalizeRoots }

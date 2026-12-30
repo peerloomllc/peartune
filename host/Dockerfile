@@ -141,4 +141,5 @@ VOLUME /data
 VOLUME /music
 EXPOSE 8741
 
-CMD ["node", "/app/host/index.js"]
+# Runs the host, as PEARTUNE_RUN_AS when that is set.
+CMD ["sh", "/app/host/docker-start.sh"]

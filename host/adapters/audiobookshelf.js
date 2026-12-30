@@ -20,7 +20,9 @@
 
 const { trackId, groupId } = require('../../protocol/ids')
 const { hasFfmpeg, spawnTranscode } = require('../transcode')
+const { localSource } = require('../local-source')
 const { TRACK_CMP, ALBUM_CMP, ARTIST_CMP, GENRE_CMP, FULL_SORTS, sortRows } = require('./sort')
+const { typePath } = require('./type-path')
 
 const PAGE = 200 // items per list call
 const DETAIL_CONCURRENCY = 4 // book detail calls at once, so a scan does not flood a Pi
@@ -319,7 +321,7 @@ class AudiobookshelfAdapter {
   _pub (t) {
     if (!t) return null
     const { _abs, ...pub } = t
-    return pub
+    return { ...pub, path: typePath(t.suffix) }
   }
 
   _albumRow (a) {
@@ -409,23 +411,21 @@ class AudiobookshelfAdapter {
     if (!t) return null
     const route = `/api/items/${t._abs.itemId}/file/${t._abs.ino}`
 
-    // A transcode reads the file's URL itself rather than a pipe: a book's index is often at
-    // the END of an m4b, which ffmpeg can only reach by seeking, and a pipe cannot seek.
+    // A transcode reads the file from an address on this machine, not from a pipe: see
+    // host/local-source.js. _fetch renews an expired login on the way.
     if ((format || bitrate) && await hasFfmpeg()) {
-      if (this.username) {
-        // Refresh an expired username/password token via _fetch's 401 retry before handing it to ffmpeg.
-        await this._fetch(route, undefined, { method: 'HEAD' }).catch(() => null)
-      } else {
-        await this._auth()
-      }
-      const out = spawnTranscode(this._url(route), {
+      const src = await localSource((range) => this._fetch(route, undefined, { headers: range ? { range } : {} }))
+      const out = spawnTranscode(src.url, {
         format,
         bitrate,
         timeOffsetMs,
-        headers: { Authorization: `Bearer ${this.token}` },
         log: (ev, d) => this.log('audiobookshelf:' + ev, d)
       })
-      if (out) return out
+      if (out) {
+        out.once('close', src.close)
+        return out
+      }
+      src.close()
     }
 
     const headers = {}

@@ -2,6 +2,38 @@
 
 Append-only, newest on top. See Constitution §4.
 
+## 2026-12-29 - The host gets its own account, updates need our signature, phones get no paths
+Tier: T3 (accounts, updater, wire content, pairing link). Approved by Tim on 2026-12-29.
+
+**Accounts.** On Umbrel the container starts as root, hands `/data` to 1000:1000 and drops to
+that user (`host/docker-start.sh`, `PEARTUNE_RUN_AS` in the compose file). It does so only
+when that user can read the whole music folder, otherwise it stays root and logs the file.
+Plain Docker and Start9 keep what they had. On Windows the service runs as
+`NT SERVICE\PearTuneHost`, with rights on its data folder and the music folders in use. New
+folders are allowed from the tray menu, as the signed-in person (Tim picked this over
+giving the service the whole profile). Data folders are never moved or copied, because the
+store refuses a copied one.
+
+**Updates.** Every download has a `.sha256` and a `.sha256.sig`, signed with the suite's key
+(the public half is in `host/update-verify.js`). The host checks both, and the part that
+installs with more rights (the Linux helper, the Windows task) checks them again on its own
+copy. Without a valid signature nothing is installed and the dashboard offers the download.
+Hosts up to 1.1.16 ignore the signature, so they can still update.
+
+**The Windows installer** keeps the folders the service already uses. Before, an update from
+the dashboard ran as SYSTEM and gave the service SYSTEM's own, empty library. It also stops
+the service before it installs, because a restarted service made the installer give up.
+
+**What a phone is told.** Tracks carry `track.<suffix>` as `path`, and stats carry no
+folders. Older phones read only the ending, so every format plays on them too.
+
+**Limits.** 6 streams per device, the oldest ends. 40 in all, a new one is refused. Lists
+return at most 1000 rows.
+
+**Pairing link.** The app opens `https://peerloomllc.com/peartune/pair#...`, which the
+system ties to our app, and still opens `pear:` links. The dashboard keeps showing the
+`pear:` form for one release, so phones that have not updated can pair.
+
 ## 2026-12-29 - Linux updates ask for the password, and the phone's folder stays out of backups
 Tier: T3 for the updater, T2 for the backup rules. Approved by Tim on 2026-12-29.
 

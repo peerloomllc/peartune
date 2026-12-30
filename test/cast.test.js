@@ -131,14 +131,14 @@ test('the URL handed to a speaker is NOT loopback', async (t) => {
   assert.match(url, /^http:\/\/[^/]+\/a\/[A-Za-z0-9_-]{20,}$/)
 })
 
-test('PEARTUNE_CAST_HOST overrides the guessed address', () => {
+test('PEARTUNE_CAST_HOST overrides the guessed address', async () => {
   // For a box with several interfaces where the guess picks the wrong one - a NAS with a
   // management NIC - or an operator who would rather use a name than an address.
   const { castHost } = require('../host/cast')
   const prev = process.env.PEARTUNE_CAST_HOST
   try {
     process.env.PEARTUNE_CAST_HOST = 'music.lan'
-    assert.equal(castHost(), 'music.lan')
+    assert.equal(await castHost({ chosen: '192.168.1.5' }), 'music.lan')
   } finally {
     if (prev === undefined) delete process.env.PEARTUNE_CAST_HOST
     else process.env.PEARTUNE_CAST_HOST = prev

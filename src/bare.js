@@ -26,7 +26,7 @@ const Hyperswarm = require('hyperswarm')
 // NAT (open / consistent / random). Deep-path require, so it is wrapped in try/catch at
 // the call site - if hyperdht moves it, the diagnostic just omits the classification.
 const { PearTuneClient } = require('../client')
-const { createAudioShim, mimeFor, DEFAULT_ART_SIZE } = require('../worklet/shim')
+const { createAudioShim, mimeForTrack, DEFAULT_ART_SIZE } = require('../worklet/shim')
 const { streamParams, pinParams, minTranscodeBytes } = require('../worklet/quality')
 const { isPairLink, parseLink } = require('../protocol/link')
 const { hostTopic, libraryId: deriveLibraryId } = require('../protocol/ids')
@@ -4445,7 +4445,7 @@ const methods = {
           // .wma on disk is silence offline. tc null (every playable format) keeps
           // the original bytes, full quality, exactly as before.
           const tc = pinParams(t.suffix, PLATFORM)
-          const mime = tc ? 'audio/mpeg' : mimeFor(t.suffix ? 'a.' + t.suffix : (t.path || t.title || ''))
+          const mime = tc ? 'audio/mpeg' : mimeForTrack(t)
           // Tagged with the library, same as the shim's write-through: it is what lets
           // removing ONE library reclaim its bytes while the others stay downloaded.
           // A transcode has no known size, so the sink records what arrives and the
