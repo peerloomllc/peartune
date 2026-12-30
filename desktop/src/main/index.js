@@ -14,6 +14,7 @@
 const { app, Tray, Menu, shell, dialog, nativeImage, clipboard } = require('electron')
 const path = require('path')
 const net = require('net')
+const { spawn } = require('child_process')
 const { installService, uninstallService, SERVICE_PLATFORMS } = require('./service')
 
 const { PearTuneHost } = require('../../vendor/host/server')
@@ -126,7 +127,16 @@ async function main () {
     const applier = updateChecker
       ? new UpdateApplier({
         getUpdate: () => updateChecker.get(),
-        onRelaunch: () => { app.relaunch(); app.quit() },
+        onRelaunch: () => {
+          // app.relaunch() never comes back from an AppImage (Ubuntu 24.04, 2026-12-30). A shell
+          // waits for this copy to end, then starts the new file. It closes what it inherited
+          // first, or the old version stays mounted for as long as the new one runs.
+          if (process.env.APPIMAGE) {
+            spawn('/bin/sh', ['-c', 'exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; while kill -0 "$0" 2>/dev/null; do sleep 0.2; done; exec "$@"',
+              String(process.pid), process.env.APPIMAGE, ...process.argv.slice(1)], { detached: true, stdio: 'ignore' }).unref()
+          } else app.relaunch()
+          app.quit()
+        },
         log: (msg, data) => console.log(msg, data ? JSON.stringify(data) : '')
       })
       : null
