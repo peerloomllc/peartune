@@ -13,7 +13,7 @@
 # The PearTune host is plain Node - it is a server, not a peer of the app - so
 # there is no Bare payload to stage and no cross-arch prebuild dance.
 
-FROM node:20-bookworm-slim
+FROM node:24-bookworm-slim
 
 # Runtime libs the slim image lacks but the hypercore stack's native addons need:
 #   libatomic1      - rocksdb-native links libatomic.so.1

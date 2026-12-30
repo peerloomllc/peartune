@@ -8,7 +8,7 @@
 # scripts/build-image-tar.sh).
 FROM ghcr.io/peerloomllc/peartune-host:0.2.62@sha256:6692d567d61ea8f9a8d806f35324f9a1e221902dd49bd40a33a39efcff83d711
 
-# The published image is node:20-bookworm-slim (Debian), which has no init. tini
+# The published image is node:24-bookworm-slim (Debian), which has no init. tini
 # reaps children and propagates signals so `systemctl`/StartOS stop is clean.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tini \

@@ -15,8 +15,8 @@ DATA_DIR=/var/lib/peartune-relay
 SVC=peartune-relay
 
 echo "==> Node.js"
-if ! command -v node >/dev/null 2>&1; then
-  curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+if [ "$(node -p "process.versions.node.split('.')[0]" 2>/dev/null || echo 0)" -lt 24 ]; then
+  curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
   apt-get install -y nodejs
 fi
 node --version

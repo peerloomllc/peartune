@@ -127,7 +127,7 @@ docker logs peartune-host   # generated password
 
 ## Option D — native + systemd (no Docker at all)
 
-For running it as a plain OS service. Needs **Node 20+** on the box.
+For running it as a plain OS service. Needs **Node 24** on the box.
 
 ```bash
 # 1. Stage the repo (the host resolves ../protocol and ../client, so keep it whole),

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Follow docs/host-linux.md Option D in a clean node:20 container and see the host start.
+# Follow docs/host-linux.md Option D in a clean node:24 container and see the host start.
 #
 #   bash scripts/smoke-native-install.sh
 #
@@ -27,7 +27,7 @@ mkdir -p "$STAGE/peartune" "$STAGE/peerloom-host"
 git -C "$REPO" archive HEAD host protocol client | tar -x -C "$STAGE/peartune"
 git -C "$HOST_PKG" archive HEAD | tar -x -C "$STAGE/peerloom-host"
 
-"$ENGINE" run --rm -v "$STAGE:/ctx:ro,Z" docker.io/library/node:20-bookworm-slim bash -c '
+"$ENGINE" run --rm -v "$STAGE:/ctx:ro,Z" docker.io/library/node:24-bookworm-slim bash -c '
   set -e
   apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq libatomic1 >/dev/null 2>&1
   cp -r /ctx/peerloom-host /ctx/peartune /opt/
