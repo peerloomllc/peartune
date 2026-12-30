@@ -240,6 +240,13 @@ XCODE_PATH=$(printf '%s' "$PATH" | sed 's|/opt/homebrew/bin:||g; s|:/opt/homebre
 # $HOME, not ~: inside the quotes ~ is never expanded, and codesign then fails with
 # "no identity found" (it did on Xcode 27, 2026-09-28).
 rm -rf "$ARCHIVE_PATH"
+# The archive needs a development profile for this app, for the pairing links. The Mac has no
+# Apple account signed in, so Xcode signs in with the upload key to make or renew it.
+SIGN_IN=()
+if $USE_ASC; then
+  SIGN_IN=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_FILE"
+    -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+fi
 echo "Archiving..."
 PATH="$XCODE_PATH" xcodebuild \
   -workspace "$REPO_ROOT/${XCODE_WORKSPACE}" \
@@ -247,6 +254,7 @@ PATH="$XCODE_PATH" xcodebuild \
   -configuration Release \
   -destination "generic/platform=iOS" \
   -archivePath "$ARCHIVE_PATH" \
+  ${SIGN_IN[@]+"${SIGN_IN[@]}"} \
   DEVELOPMENT_TEAM="$TEAM_ID" \
   OTHER_CODE_SIGN_FLAGS="--keychain $HOME/Library/Keychains/buildkey.keychain" \
   archive 2>&1 | tee /tmp/${APP_NAME}-archive.log | grep -E "^(error:|warning:|note:|.*ARCHIVE)|: error:" || true
