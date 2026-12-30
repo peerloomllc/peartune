@@ -80,7 +80,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     appDelegate.window = window
 
     var launchOptions: [UIApplication.LaunchOptionsKey: Any] = [:]
-    if let url = connectionOptions.urlContexts.first?.url {
+    // A web link (peerloomllc.com/peartune/pair) comes as a user activity. The event sent for it
+    // below is too early when the app was closed: nothing listens yet, and the link was lost.
+    let webLink = connectionOptions.userActivities.first { $0.activityType == NSUserActivityTypeBrowsingWeb }?.webpageURL
+    if let url = connectionOptions.urlContexts.first?.url ?? webLink {
       launchOptions[.url] = url
     }
     factory.startReactNative(withModuleName: "main", in: window, launchOptions: launchOptions)
