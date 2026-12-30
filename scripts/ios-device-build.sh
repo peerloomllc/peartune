@@ -97,10 +97,11 @@ ssh -o BatchMode=yes "$MAC" "$REMOTE_ENV cd ~/$DEST/ios && pod install"
 
 # Automatic signing + -allowProvisioningUpdates lets Xcode mint the App ID and profile
 # for com.peartune on demand, so there is no profile to check in or keep fresh.
+# The Mac has no Apple account signed in, so Xcode signs in with the upload key from scripts/.env.
 # NOTE the $UNLOCK prefix: it must run in THIS ssh invocation, not a previous one. See
 # the long comment above.
 say "xcodebuild ($CONFIG, device arm64) - this takes a while"
-ssh -o BatchMode=yes "$MAC" "$REMOTE_ENV $UNLOCK cd ~/$DEST/ios && xcodebuild -workspace PearTune.xcworkspace -scheme PearTune -configuration $CONFIG -destination 'generic/platform=iOS' -derivedDataPath build/dd -allowProvisioningUpdates DEVELOPMENT_TEAM=$TEAM CODE_SIGN_STYLE=Automatic" \
+ssh -o BatchMode=yes "$MAC" "$REMOTE_ENV $UNLOCK cd ~/$DEST && . scripts/.env && cd ios && xcodebuild -workspace PearTune.xcworkspace -scheme PearTune -configuration $CONFIG -destination 'generic/platform=iOS' -derivedDataPath build/dd -allowProvisioningUpdates -authenticationKeyPath \"\${ASC_PRIVATE_KEY_PATH:-\$HOME/.appstoreconnect/AuthKey_\$ASC_KEY_ID.p8}\" -authenticationKeyID \$ASC_KEY_ID -authenticationKeyIssuerID \$ASC_ISSUER_ID DEVELOPMENT_TEAM=$TEAM CODE_SIGN_STYLE=Automatic" \
   > /tmp/peartune-ios-build.log 2>&1 || {
     echo "BUILD FAILED. Errors:" >&2
     grep -oE "error: .{0,160}" /tmp/peartune-ios-build.log | sort -u | head -10 >&2
