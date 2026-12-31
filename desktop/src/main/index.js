@@ -73,19 +73,36 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(main)
 }
 
+function runAsClient () {
+  serviceOwned = true
+  console.log('peartune: a host is already serving on', DASH_URL, '- running as a client.')
+  createTray()
+  if (!openedAtLogin()) openDashboard()
+}
+
+// Does another process have the library open? test/desktop-start.test.js holds this against the
+// real error.
+function libraryInUse (e) {
+  return /could not be locked/i.test(String(e && e.message))
+}
+
+// A service that is still starting has the library open for some seconds before it answers.
+async function serviceComesUp (waitMs = 60000, everyMs = 500) {
+  const end = Date.now() + waitMs
+  while (Date.now() < end) {
+    if (await dashboardAlreadyServing(PORT)) return true
+    await new Promise(resolve => setTimeout(resolve, everyMs))
+  }
+  return false
+}
+
 async function main () {
   // Tray-only (menu-bar) app: no dock icon on macOS.
   if (process.platform === 'darwin') app.dock?.hide()
 
   // A service already serving means this process is a CLIENT, not a host. Adopting
   // it rather than racing it is what keeps two processes off one data dir.
-  if (await dashboardAlreadyServing(PORT)) {
-    serviceOwned = true
-    console.log('peartune: a host is already serving on', DASH_URL, '- running as a client.')
-    createTray()
-    if (!openedAtLogin()) openDashboard()
-    return
-  }
+  if (await dashboardAlreadyServing(PORT)) return runAsClient()
 
   try {
     // The Windows service reads this SAME directory - it is pointed here at install
@@ -149,7 +166,14 @@ async function main () {
       version: app.getVersion(), updateChecker, applier
     })
   } catch (e) {
-    dialog.showErrorBox('PearTune could not start', String(e && e.message || e))
+    let text = String(e && e.message || e)
+    if (libraryInUse(e)) {
+      try { await host.close() } catch {}
+      host = null
+      if (await serviceComesUp()) return runAsClient()
+      text = 'Another copy of PearTune is using your library, but it does not answer. Restart your computer, then open PearTune again.'
+    }
+    dialog.showErrorBox('PearTune could not start', text)
     app.quit()
     return
   }
