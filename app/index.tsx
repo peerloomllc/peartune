@@ -13,7 +13,7 @@
 // dies, the loopback stream breaks, and the music stops. That is the product.
 
 import { useEffect, useRef, useState } from 'react'
-import { View, Text, StatusBar, BackHandler, Appearance, AppState, NativeModules, PermissionsAndroid, Platform, Settings, Share } from 'react-native'
+import { View, Text, StatusBar, BackHandler, Appearance, AppState, NativeModules, PermissionsAndroid, Platform, Settings, Share, useWindowDimensions } from 'react-native'
 import { WebView } from 'react-native-webview'
 import * as Linking from 'expo-linking'
 import * as Clipboard from 'expo-clipboard'
@@ -120,6 +120,8 @@ let pendingPairLink: string | null = null
 // UI owns the decision (it knows whether the setting is light, dark or system)
 // and reports the RESOLVED scheme back down here.
 const SHELL_BG = { dark: '#17140f', light: '#faf6ee' } // must match --color-surface-base (analog amber)
+// Text follows the phone's own size up to 140% (../DESIGN-RULES.md, rule 6).
+const MAX_TEXT = 1.4
 
 // How long the player may sit buffering-with-no-progress while disconnected before we
 // call it: the buffer starved and we cannot get back in. Long enough that a normal
@@ -160,6 +162,9 @@ const { WebViewRecovery } = NativeModules
 
 export default function App () {
   const insets = useSafeAreaInsets()
+  // Text grows with the phone's own setting. `textZoom` is Android's; iPhone takes it from
+  // the page, which also needs the number for what has to grow around the letters.
+  const textSize = Math.round(Math.min(Math.max(useWindowDimensions().fontScale, 1), MAX_TEXT) * 100)
   const webRef = useRef<WebView>(null)
   const workletRef = useRef<any>(null)
   const ipcRef = useRef<any>(null)
@@ -1924,7 +1929,7 @@ export default function App () {
         // override a `-screenshotDark 1` capture - which is exactly what it did on the first run.
         `window.__pearColorScheme=${JSON.stringify(shotDarkPref === 0 || shotDarkPref === 1 ? resolved : os)};` +
         `window.__pearTheme=${JSON.stringify(settings?.theme ?? 'system')};` +
-        `window.__pearPlatform=${JSON.stringify(Platform.OS)};` +
+        `window.__pearPlatform=${JSON.stringify(Platform.OS)};window.__pearTextSize=${textSize};` +
         `document.documentElement.setAttribute('data-theme',${JSON.stringify(resolved)});` +
         '</script>'
 
@@ -2230,18 +2235,22 @@ export default function App () {
 
   const bg = SHELL_BG[scheme]
 
+  useEffect(() => {
+    webRef.current?.injectJavaScript(`window.__pearTextSize=${textSize};window.__pearText && window.__pearText(${textSize});true;`)
+  }, [textSize])
+
   return (
     <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: bg }}>
       <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={bg} />
       {bootError && (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-          <Text style={{ color: scheme === 'dark' ? '#fff' : '#000', fontSize: 17, marginBottom: 10 }}>
+          <Text maxFontSizeMultiplier={MAX_TEXT} style={{ color: scheme === 'dark' ? '#fff' : '#000', fontSize: 17, marginBottom: 10 }}>
             PearTune could not start.
           </Text>
-          <Text style={{ color: scheme === 'dark' ? '#aaa' : '#555', fontSize: 14, textAlign: 'center' }}>
+          <Text maxFontSizeMultiplier={MAX_TEXT} style={{ color: scheme === 'dark' ? '#aaa' : '#555', fontSize: 14, textAlign: 'center' }}>
             {bootError}
           </Text>
-          <Text style={{ color: scheme === 'dark' ? '#aaa' : '#555', fontSize: 14, textAlign: 'center', marginTop: 10 }}>
+          <Text maxFontSizeMultiplier={MAX_TEXT} style={{ color: scheme === 'dark' ? '#aaa' : '#555', fontSize: 14, textAlign: 'center', marginTop: 10 }}>
             Your libraries and pairings have not been touched. Close PearTune and open it again.
           </Text>
         </View>
@@ -2267,6 +2276,7 @@ export default function App () {
           // what PearList's scanner has always used.
           source={{ html: uiHtml, baseUrl: 'https://localhost/' }}
           originWhitelist={['*']}
+          textZoom={textSize}
           onMessage={onMessage}
           javaScriptEnabled
           domStorageEnabled
