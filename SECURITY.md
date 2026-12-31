@@ -35,11 +35,12 @@ If an error is thrown while deciding, the connection is denied. HyperDHT initial
 its hook as `firewalled: true` and swallows a throw, and `test/gate.test.js` pins that
 behaviour so a future dependency bump cannot silently flip it open.
 
-### There are no passwords, tokens or connection strings
+### Phones use no passwords, tokens or connection strings
 
 Noise tells the host which device is calling, so there is nothing to steal, leak or
 forget to rotate. This is why we did not build on a tunnel: a tunnel hands a guest the
 whole of whatever is behind it, plus its credentials. See `DECISIONS.md` 2026-07-13.
+Speakers are different, see below.
 
 ### The allow-list is host-local and never replicated
 
@@ -108,6 +109,30 @@ so it is treated as a control plane.
   check, because the cookie already covers both.
 - **It runs only its own scripts** and cannot be shown inside another page.
 
+## Playing on speakers
+
+This is off until you set up Home Assistant, and only an owner can use it. A speaker
+cannot prove who it is the way a phone does, so it gets a link instead.
+
+- **A second port.** It opens the first time you play to a speaker, or at every start
+  while voice control is on, and stays open until the server stops. It is port 8742 (8743
+  in Umbrel's own app store, another one if that is taken) on every network address. Do
+  not forward it on your router. `PEARTUNE_CAST_BIND=127.0.0.1` keeps it on the machine
+  itself; Google speakers then cannot play.
+- **One song per link.** The link holds 32 random bytes and gives that song only. There
+  is no list and no search.
+- **A link ends** with the next song on that speaker, when playback ends or after one
+  hour.
+- **Revoking ends it too.** The server checks the device's access on every request and
+  stops the speaker.
+- **Not encrypted.** The song crosses your home network in plain HTTP, because that is
+  what these speakers accept.
+- **Voice control has its own token**, kept on the server and in your Home Assistant
+  configuration. It can start, skip, shuffle and stop music on your speakers. Turning
+  voice control off deletes it.
+- **Your Home Assistant token** is stored on the server, in a file only the server's
+  account can read.
+
 ## The account the host runs under
 
 - **Umbrel:** umbrelOS's own user, with the music folders mounted read-only.
@@ -152,3 +177,5 @@ library's music over the relay, and Settings can disable it entirely.
   only what you are playing.
 - A device you have let in can see the music you let it see. Sharing is a decision, and
   revoking is how you undo it.
+- A device you have let in can keep music to play offline. After a revoke the app stops
+  playing it within 14 days. We cannot delete files on someone else's phone.

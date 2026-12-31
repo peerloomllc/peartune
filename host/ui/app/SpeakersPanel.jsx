@@ -192,8 +192,9 @@ export function SpeakersPanel ({ toast }) {
           : <>
             <p className='hint'>
               Play your library on a Home Assistant speaker. PearTune asks Home Assistant
-              to play it and Home Assistant fetches the music itself, so nothing new is
-              opened up on your network.
+              to play it, and Home Assistant or the speaker fetches the song from this
+              server. For that the server opens one more port on your home network. Every
+              song gets its own secret link and is sent without encryption.
             </p>
 
             <div className='srcfields'>
@@ -214,9 +215,8 @@ export function SpeakersPanel ({ toast }) {
               />
               <p className='hint'>
                 This has to be a Home Assistant running on <strong>this same machine</strong>,
-                an address like <code>http://127.0.0.1:8123</code>. Home Assistant is what
-                actually fetches the music, so pointing at one on another machine would mean
-                opening your library up to your network. PearTune will not do that yet.
+                an address like <code>http://127.0.0.1:8123</code>. One on another machine is
+                not supported yet.
               </p>
 
               <label>

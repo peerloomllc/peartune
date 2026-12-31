@@ -23,6 +23,10 @@ SSH in as root (or a sudo user), get this repo onto the box, then run the bootst
 script - it installs Node, creates the service user, wires systemd, starts the relay,
 and prints the public key.
 
+**Logs are kept in memory only, for this whole computer, and older logs on disk are
+deleted.** Use a computer that does nothing else. After a restart of the computer the
+logs from before are gone.
+
 ```
 git clone https://github.com/peerloomllc/peartune.git && sudo bash peartune/relay/deploy/bootstrap.sh
 ```

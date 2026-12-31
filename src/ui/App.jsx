@@ -21,7 +21,7 @@ import {
   GridFour, ListPlus, Queue as QueueIcon, Trash, Plus, Playlist as PlaylistIcon,
   PencilSimple, DotsSixVertical, DownloadSimple, CheckCircle, CircleNotch,
   Palette, SpeakerHigh, Key, ChartLineUp, ArrowUp, ArrowDown, Faders, Moon, Camera, QrCode, ListNumbers, BookmarkSimple,
-  WarningCircle, LockKey, DeviceMobile, MusicNotesPlus, XCircle, CheckSquare, Square, Quotes
+  WarningCircle, LockKey, ShieldCheck, DeviceMobile, MusicNotesPlus, XCircle, CheckSquare, Square, Quotes
 } from '@phosphor-icons/react'
 import { call, on, haptic } from './bridge'
 import { HomeToPhone, MineIcon, FriendIcon, DemoIcon, ScanCode } from './SetupPictures'
@@ -45,6 +45,7 @@ const STRIKE_TIP_URL = 'https://strike.me/peerloomllc/'
 const BTC_ONCHAIN_ADDRESS = 'bc1q0kksenz3j4u9ppe6f4krclvzwxk7sjy00cc9cf'
 const BUYMEACOFFEE_URL = 'https://buymeacoffee.com/peerloomllc'
 const GITHUB_URL = 'https://github.com/peerloomllc/peartune'
+const PRIVACY_URL = 'https://peerloomllc.com/peartune/privacy'
 const CONTACT_EMAIL = 'peerloomllc@proton.me'
 const CONTACT_URL = `mailto:${CONTACT_EMAIL}?subject=%5BPearTune%5D%20Feedback`
 const SHARE_TEXT = 'PearTune - the music on your own server, or a friend\'s, playable anywhere. No port forwarding, no VPN, no account.\n\nhttps://peerloomllc.com/peartune/'
@@ -7086,7 +7087,7 @@ function ManageBody ({ devices, libraryName, selfKey, onRevoke, onPair, confirm,
       <div className='mgh'>Devices</div>
       <p className='muted sm' style={{ margin: '0 0 .4rem' }}>
         Everyone with access to {libraryName || 'this library'}. Revoke a device and it loses
-        access immediately, even mid-song.
+        access immediately, even mid-song. Music it downloaded stops playing within 14 days.
       </p>
       <ul className='ownerdevs'>
         {live.map(d => {
@@ -7127,7 +7128,7 @@ function ManageBody ({ devices, libraryName, selfKey, onRevoke, onPair, confirm,
       {confirm && (
         <Confirm
           title={`Revoke “${confirm.device.label}”?`}
-          body='It loses access immediately, even mid-song. It would have to pair again to return.'
+          body='It loses access immediately, even mid-song. Music it downloaded stops playing within 14 days. It would have to pair again to return.'
           yes='Revoke' danger
           onConfirm={() => { onRevoke(confirm.device.deviceKey); setConfirm(null) }}
           onClose={() => setConfirm(null)}
@@ -7635,6 +7636,9 @@ function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefre
               aria-label='Use the relay when direct fails' onClick={toggleRelay}
             />
           </div>
+          <div className='btnrow'>
+            <button onClick={() => openUrl(PRIVACY_URL)}>Privacy policy ↗</button>
+          </div>
         </Section>
 
         <Section id='appearance' title='Appearance' Icon={Palette} open={open === 'appearance'} onToggle={toggle}>
@@ -7714,8 +7718,9 @@ function About ({ onDonate, onNotes, deviceKey }) {
         <p>
           The machine does not have to be yours. Whoever runs a library can let a
           friend or family member in, each as their own person with their own
-          devices, favourites and resume points - no login to pass around, and no
-          copy of a single file.
+          devices, favourites and resume points, with no login to pass around. They
+          can keep music on their phone to play offline. After the owner removes
+          them, it stops playing within 14 days.
         </p>
         <p>
           The server keeps the list of which devices are allowed in, and can cut one
@@ -7731,6 +7736,16 @@ function About ({ onDonate, onNotes, deviceKey }) {
         </p>
         <div className='btnrow'>
           <button onClick={() => openUrl('https://pears.com/')}>Learn about P2P ↗</button>
+        </div>
+      </Section>
+
+      <Section id='privacy' title='Privacy' Icon={ShieldCheck} open={open === 'privacy'} onToggle={toggle}>
+        <p>
+          PearTune collects no personal data. The privacy policy says what stays on your
+          phone, what the server keeps and what the relay can see.
+        </p>
+        <div className='btnrow'>
+          <button onClick={() => openUrl(PRIVACY_URL)}>Privacy policy ↗</button>
         </div>
       </Section>
 

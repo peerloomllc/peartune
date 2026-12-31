@@ -385,7 +385,7 @@ function AccessPanel ({ state, refresh, toast, online }) {
     refresh()
   }
   const revokePerson = async p => {
-    if (!await askConfirm({ title: `Revoke all of ${p.name}'s devices?`, message: 'They lose access immediately, even mid-song. Nobody else is affected. Their play counts stay in your history.', confirmLabel: 'Revoke all', danger: true })) return
+    if (!await askConfirm({ title: `Revoke all of ${p.name}'s devices?`, message: 'They lose access immediately, even mid-song. Music they downloaded stops playing within 14 days. Nobody else is affected. Their play counts stay in your history.', confirmLabel: 'Revoke all', danger: true })) return
     mutate('/api/person/revoke', { personId: p.id }, r => `Revoked ${p.name}: ${r.devices} device(s), ${r.killed} live connection(s) cut off.`)
   }
   const deletePerson = async p => {
@@ -429,7 +429,7 @@ function AccessPanel ({ state, refresh, toast, online }) {
     mutate('/api/person/rename', { personId: r.id, name }, res => `Renamed to ${res.person.name}.`)
   }
   const revoke = async d => {
-    if (!await askConfirm({ title: `Revoke "${d.label}"?`, message: 'It loses access immediately, even mid-song. Its play counts stay in your history.', confirmLabel: 'Revoke', danger: true })) return
+    if (!await askConfirm({ title: `Revoke "${d.label}"?`, message: 'It loses access immediately, even mid-song. Music it downloaded stops playing within 14 days. Its play counts stay in your history.', confirmLabel: 'Revoke', danger: true })) return
     mutate('/api/revoke', { deviceKey: d.deviceKey }, r => r.killed > 0
       ? `Revoked ${d.label} and cut off ${r.killed} live connection${r.killed === 1 ? '' : 's'}.`
       : `Revoked ${d.label}. It was not connected.`)
