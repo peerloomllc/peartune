@@ -101,3 +101,22 @@ test('the stall watchdog does not run on a paused player', () => {
   const shell = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.tsx'), 'utf8')
   assert.match(shell, /dropped: s\.playWhenReady !== false,/, 'decideStarve must be gated on playWhenReady')
 })
+
+// Measured on the TCL 2026-12-31: Previous at 0:06 of a transcode went to the song before, and in
+// the first song it did nothing. ExoPlayer takes a stream without a length for a live one. Both the
+// app and the media session (lock screen, headsets) have to go through our own Previous.
+test('the expo-audio patch restarts a transcode on Previous, also from the lock screen', () => {
+  const dir = path.join(__dirname, '..', 'node_modules', 'expo-audio', 'android', 'src', 'main', 'java', 'expo', 'modules', 'audio')
+  const patch = fs.readFileSync(path.join(__dirname, '..', 'patches', 'expo-audio+1.1.1.patch'), 'utf8')
+  const own = /if \(ref\.currentPosition > ref\.maxSeekToPreviousPosition\) ref\.seekTo\(0L\) else ref\.seekToPrevious\(\)/
+  const session = /override fun seekToPrevious\(\) = player\.skipToPrevious\(\)/
+  assert.match(patch, own)
+  assert.match(patch, session)
+  assert.match(fs.readFileSync(path.join(dir, 'AudioPlayer.kt'), 'utf8'), own)
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'AudioModule.kt'), 'utf8'), /ref\.seekToPrevious\(\)/)
+  const service = fs.readFileSync(path.join(dir, 'service', 'AudioControlsService.kt'), 'utf8')
+  assert.match(service, session)
+  // Without this a headset press in the first song never arrives.
+  assert.match(service, /super\.getAvailableCommands\(\)\.buildUpon\(\)\.add\(Player\.COMMAND_SEEK_TO_PREVIOUS\)/)
+  assert.match(service, /MediaSession\.Builder\(this, controlled\)/)
+})
