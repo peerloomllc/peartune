@@ -244,6 +244,7 @@ test('a transcode from second 0 fetches the ORIGINAL and decodes locally', { ski
     return {
       ok: true,
       status: 200,
+      headers: new Headers(),
       body: require('stream').Readable.toWeb(fsj.createReadStream(file))
     }
   }

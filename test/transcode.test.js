@@ -87,3 +87,32 @@ test('a file behind a login transcodes through a local address, seeks, and ffmpe
   src.close()
   await assert.rejects(fetch(src.url), 'and it is gone afterwards')
 })
+
+// Navidrome and Jellyfin (host/adapters): an .m4a with its index at the end gave no sound at
+// all from a pipe. A server that cannot send parts of a file still gets one.
+test('a song from a music server converts with its index at the end, and without Range support', { skip: !HAS_FFMPEG && 'ffmpeg not installed' }, async (t) => {
+  const http = require('http')
+  const { transcodeUpstream } = require('../host/local-source')
+  const m4a = fs.readFileSync(path.join(__dirname, 'fixtures', 'chapters', 'end-index.m4b'))
+  const other = fs.readFileSync(firstAudioFile())
+  const server = http.createServer((req, res) => {
+    if (req.url === '/gone') { res.writeHead(404); return res.end() }
+    if (req.url === '/whole') { res.writeHead(200, { 'content-length': other.length }); return res.end(other) }
+    const r = (req.headers.range || '').match(/bytes=(\d+)-(\d*)/)
+    if (!r) { res.writeHead(200, { 'content-length': m4a.length, 'accept-ranges': 'bytes' }); return res.end(m4a) }
+    const start = Number(r[1]); const end = r[2] ? Number(r[2]) : m4a.length - 1
+    res.writeHead(206, { 'content-range': `bytes ${start}-${end}/${m4a.length}`, 'content-length': end - start + 1, 'accept-ranges': 'bytes' })
+    res.end(m4a.subarray(start, end + 1))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const from = (route) => (range) => fetch(`http://127.0.0.1:${server.address().port}${route}`, { headers: range ? { range } : {} })
+
+  for (const route of ['/parts', '/whole']) {
+    const full = await drain(await transcodeUpstream(from(route), { format: 'mp3', bitrate: 64 }))
+    const tail = await drain(await transcodeUpstream(from(route), { format: 'mp3', bitrate: 64, timeOffsetMs: 500 }))
+    assert.ok(full.length > 0, `${route}: nothing came out`)
+    assert.ok(tail.length > 0 && tail.length < full.length, `${route}: ${tail.length} from the middle, ${full.length} in full`)
+  }
+  assert.equal(await transcodeUpstream(from('/gone'), { format: 'mp3' }), null)
+})

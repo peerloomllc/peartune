@@ -888,6 +888,19 @@ export default function App () {
     }
   }
 
+  // The relay was just allowed: start the song it refused. A paused one is loaded again and
+  // stays paused, or Play would find nothing to play.
+  async function playRefused () {
+    const p = player.current
+    if (!p || castMode.current || p.playing) return
+    // An iPhone does not report playWhenReady, but there a refused song is "waiting" and a
+    // paused one is "paused". Android calls both "paused".
+    const st: any = p.currentStatus
+    const paused = st?.playWhenReady === undefined ? st?.timeControlStatus === 'paused' : !st.playWhenReady
+    if (paused) return loadQueueOnPlayer(await call('loadQueueState'), false)
+    return play({ queue: queueRef.current, index: indexRef.current, mix: mix.current })
+  }
+
   // Add to queue: append to what is ALREADY playing, without touching it.
   //
   // The native side is addMediaSources, not setMediaSources (see the expo-audio
@@ -2020,6 +2033,7 @@ export default function App () {
     // forever - and `seekTo` fires on every frame of a scrub.
     const local: Record<string, () => any> = {
       play: () => play(msg.args),
+      playRefused: () => playRefused(),
       enqueue: () => enqueue(msg.args),
       playNext: () => playNext(msg.args),
       gainMode: () => setGainMode(msg.args),

@@ -22,9 +22,9 @@
 // on the first restart after the operator logged us out somewhere else.
 
 const crypto = require('crypto')
-const { Readable } = require('stream')
 const { trackId } = require('../../protocol/ids')
-const { hasFfmpeg, spawnTranscode } = require('../transcode')
+const { hasFfmpeg } = require('../transcode')
+const { transcodeUpstream } = require('../local-source')
 const { FULL_SORTS } = require('./sort')
 const { typePath } = require('./type-path')
 const { parsePlain, fromTimedLines } = require('../lyrics')
@@ -706,11 +706,9 @@ class JellyfinAdapter {
     // while spawnTranscode kills ffmpeg the moment the reader closes. No ffmpeg ->
     // upstream transcode from the start, as before.
     if (transcoding && await hasFfmpeg()) {
-      const raw = await fetchConnect(this._url(`/Audio/${itemId}/stream`, { static: true }), { headers: this._authHeaders() })
-      if (raw && raw.ok && raw.body) {
-        const out = spawnTranscode(Readable.fromWeb(raw.body), { format, bitrate, timeOffsetMs })
-        if (out) return out
-      }
+      const raw = this._url(`/Audio/${itemId}/stream`, { static: true })
+      const out = await transcodeUpstream((range) => fetchConnect(raw, { headers: { ...this._authHeaders(), ...(range ? { range } : {}) } }), { format, bitrate, timeOffsetMs })
+      if (out) return out
       // fall through: upstream transcode from the start beats silence
     }
 

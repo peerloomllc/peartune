@@ -622,8 +622,7 @@ export default function App () {
       // A library reachable only through the relay is about to stream audio and has not been
       // asked yet (proposal 2026-07-29-relay-audio-consent). The worklet raises this ONCE per
       // library - ExoPlayer range-requests a single track many times - and has already refused
-      // the request with a 403, so the player has stopped. Whichever way this is answered, the
-      // user presses play again; we do not try to resume behind their back.
+      // the request with a 403, so the player has stopped. After a yes the shell starts it again.
       on('relay:consent-needed', (d) => {
         setRelayAsk({ libraryId: d.libraryId, libraryName: d.libraryName })
       }),
@@ -3304,9 +3303,15 @@ export default function App () {
             const { libraryId } = relayAsk
             setRelayAsk(null)
             call('setRelayAudio', { libraryId, value, remember })
-              .then((r) => { if (r?.hosts) setState(s => ({ ...s, hosts: r.hosts })) })
+              .then((r) => {
+                if (r?.hosts) setState(s => ({ ...s, hosts: r.hosts }))
+                if (value !== 'allow') return
+                // The song starts from a new source, so give it back its place.
+                const positionMs = statusRef.current?.positionMs || 0
+                if (nowRef.current && positionMs > 5000) pendingResumeRef.current = { trackId: nowRef.current.trackId, positionMs }
+                return call('playRefused')
+              })
               .catch(() => {})
-            if (value === 'allow') toast('Press play again to start.')
           }}
           // Dismissing without choosing is NOT a decision, so the consent stays 'ask'. But
           // the worklet only raises this event ONCE per library (its relayAsked debounce),
@@ -3705,6 +3710,7 @@ function Confirm ({ title, body, yes = 'Confirm', danger, onConfirm, onClose }) 
 // must not oversell: say what it can and cannot see, and that it stores nothing.
 function RelayConsentSheet ({ libraryName, onDecide, onClose }) {
   const [remember, setRemember] = useState(true)
+  const flip = () => { haptic('light'); setRemember(r => !r) }
   const name = libraryName || 'this library'
   return (
     <div className='sheetwrap' onClick={onClose}>
@@ -3731,13 +3737,14 @@ function RelayConsentSheet ({ libraryName, onDecide, onClose }) {
             toggle row in Settings, so it reads as a setting rather than a form field.
             .row is space-between, so order alone does the placement; nowrap is what
             stops "Remember for this library" wrapping under the box in the narrow sheet. */}
-        <label className='row' style={{ cursor: 'pointer', flexWrap: 'nowrap' }}>
-          <span className='label' style={{ whiteSpace: 'nowrap' }}>Remember for this library</span>
+        <label className='row' style={{ cursor: 'pointer', flexWrap: 'nowrap' }} onClick={flip}>
+          <span className='label' id='relay-remember' style={{ whiteSpace: 'nowrap' }}>Remember for this library</span>
           {/* A Phosphor icon, not the browser's native checkbox - that renders as a
               platform-blue box with a generic tick and looks nothing like the rest of
               the app. role/aria-checked keep it a real checkbox for accessibility. */}
           <span
-            role='checkbox' aria-checked={remember} tabIndex={0}
+            role='checkbox' aria-checked={remember} aria-labelledby='relay-remember' tabIndex={0}
+            onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip() } }}
             style={{ flex: '0 0 auto', display: 'flex', color: remember ? 'var(--color-primary)' : 'var(--color-text-muted)' }}
           >
             {remember

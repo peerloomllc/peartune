@@ -8,6 +8,7 @@
 const crypto = require('crypto')
 const http = require('http')
 const { Readable } = require('stream')
+const { spawnTranscode } = require('./transcode')
 
 const PASS = ['content-type', 'content-length', 'content-range', 'accept-ranges']
 
@@ -45,4 +46,19 @@ async function localSource (open) {
   }
 }
 
-module.exports = { localSource }
+// Converts a song from a music server. An .m4a often has its index at the end, so ffmpeg reads
+// it from an address. A server that cannot send parts of a file gets the pipe: from an address
+// ffmpeg cannot start in the middle there. null when the server or ffmpeg gives nothing.
+async function transcodeUpstream (open, opts) {
+  const raw = await open()
+  if (!raw || !raw.ok || !raw.body) return null
+  if (raw.headers.get('accept-ranges') !== 'bytes') return spawnTranscode(Readable.fromWeb(raw.body), opts)
+  await raw.body.cancel()
+  const src = await localSource(open)
+  const out = spawnTranscode(src.url, opts)
+  if (out) out.once('close', src.close)
+  else src.close()
+  return out
+}
+
+module.exports = { localSource, transcodeUpstream }

@@ -542,6 +542,7 @@ test('a transcode from second 0 fetches the ORIGINAL (format=raw) and decodes lo
     return {
       ok: true,
       status: 200,
+      headers: new Headers(),
       body: require('stream').Readable.toWeb(fss.createReadStream(file))
     }
   }
