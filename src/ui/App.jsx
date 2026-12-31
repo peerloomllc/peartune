@@ -3389,9 +3389,10 @@ function usePress (onPress, onLongPress) {
   useEffect(() => clear, [])
 
   return {
-    onTouchStart: () => {
+    onTouchStart: (e) => {
       fired.current = false
-      if (!onLongPress) return
+      clear()
+      if (!onLongPress || e.touches.length > 1) return // two fingers zoom
       timer.current = setTimeout(() => {
         fired.current = true
         haptic('medium') // the press has "landed" - say so before the sheet appears
@@ -3411,6 +3412,67 @@ function usePress (onPress, onLongPress) {
   }
 }
 
+// Dragging a row to another place, for the queue and for playlists. The grip captures the
+// pointer, the lifted row follows the finger, the others slide to open a gap and a highlight
+// marks where it will land. Rows keep their DOM order and move with transforms, so nothing
+// remounts mid-drag. Rows differ in height (a long name takes two lines), so they are
+// measured when the drag starts. A second finger means zooming, so it drops the drag.
+function useRowDrag (onDrop) {
+  const [drag, setDrag] = useState(null) // { from, dy, to, tops, heights, y0, finger }
+  const ref = useRef(null)
+  const set = (d) => { ref.current = d; setDrag(d) }
+  useEffect(() => {
+    const second = (e) => { if (ref.current && e.pointerId !== ref.current.finger) set(null) }
+    window.addEventListener('pointerdown', second, true)
+    return () => window.removeEventListener('pointerdown', second, true)
+  }, [])
+
+  const grip = (i) => ({
+    onPointerDown: (e) => {
+      if (!e.isPrimary) return
+      const rows = [...e.currentTarget.closest('ul').querySelectorAll('.editrow')]
+      try { e.currentTarget.setPointerCapture(e.pointerId) } catch {}
+      haptic('medium')
+      set({ from: i, dy: 0, to: i, tops: rows.map(r => r.offsetTop), heights: rows.map(r => r.offsetHeight), y0: e.pageY, finger: e.pointerId })
+    },
+    onPointerMove: (e) => {
+      const d = ref.current
+      if (!d || d.finger !== e.pointerId) return
+      const dy = e.pageY - d.y0
+      const mid = d.tops[d.from] + dy + d.heights[d.from] / 2
+      // Past the middle of a neighbour is where it changes places with it.
+      let to = d.from
+      while (to < d.tops.length - 1 && mid > d.tops[to + 1] + d.heights[to + 1] / 2) to++
+      while (to > 0 && mid < d.tops[to - 1] + d.heights[to - 1] / 2) to--
+      if (to !== d.to) haptic('light')
+      set({ ...d, dy, to })
+    },
+    onPointerUp: () => {
+      const d = ref.current
+      set(null)
+      if (d && d.from !== d.to) onDrop(d.from, d.to)
+    },
+    onPointerCancel: () => set(null)
+  })
+  const rowStyle = (i) => {
+    const lifted = drag?.from === i
+    let y = 0
+    if (lifted) y = drag.dy
+    else if (drag && i > drag.from && i <= drag.to) y = -drag.heights[drag.from]
+    else if (drag && i < drag.from && i >= drag.to) y = drag.heights[drag.from]
+    return {
+      transform: `translateY(${y}px)` + (lifted ? ' scale(1.02)' : ''),
+      transition: lifted ? 'none' : 'transform 180ms cubic-bezier(0.2,0,0,1)',
+      zIndex: lifted ? 3 : 1
+    }
+  }
+  const slot = drag && {
+    height: drag.heights[drag.from],
+    top: drag.tops[drag.to] + (drag.to > drag.from ? drag.heights[drag.to] - drag.heights[drag.from] : 0)
+  }
+  return { grip, rowStyle, slot, lifted: drag ? drag.from : null, stop: () => set(null) }
+}
+
 // What is actually up next.
 //
 // The list comes from the SHELL, because that is where the queue lives (ExoPlayer
@@ -3419,9 +3481,7 @@ function usePress (onPress, onLongPress) {
 // every time the track changes.
 function QueueScreen ({ items, index, skin, onJump, onMove, onRemove, onClear }) {
   const [editing, setEditing] = useState(false)
-  const [drag, setDrag] = useState(null)
-  const dragRef = useRef(null)
-  dragRef.current = drag
+  const drag = useRowDrag(onMove)
   const retro = skin === 'classic'
 
   if (!items.length) {
@@ -3442,40 +3502,7 @@ function QueueScreen ({ items, index, skin, onJump, onMove, onRemove, onClear })
 
   const left = items.length - index - 1
 
-  // Drag reorder, the same mechanism as PlaylistScreen: the grip captures the pointer
-  // (touch-action:none in CSS stops the page scrolling under the finger), the lifted row
-  // follows it, the others slide by one to open a gap, and a highlight marks the drop
-  // slot. Rows keep their DOM order and move with transforms, so nothing remounts mid-drag.
-  const dragStart = (i) => (e) => {
-    const li = e.currentTarget.closest('li')
-    const h = li?.offsetHeight || 64
-    try { e.currentTarget.setPointerCapture(e.pointerId) } catch {}
-    haptic('medium')
-    setDrag({ from: i, dy: 0, insertAt: i, rowH: h, y0: e.clientY })
-  }
-  const dragMove = (e) => {
-    setDrag(d => {
-      if (!d) return d
-      const dy = e.clientY - d.y0
-      const insertAt = Math.max(0, Math.min(items.length - 1, d.from + Math.round(dy / d.rowH)))
-      if (insertAt !== d.insertAt) { try { haptic('light') } catch {} }
-      return { ...d, dy, insertAt }
-    })
-  }
-  const dragEnd = () => {
-    const d = dragRef.current
-    setDrag(null)
-    if (d && d.from !== d.insertAt) onMove(d.from, d.insertAt)
-  }
-  const rowShift = (i) => {
-    if (!drag) return 0
-    if (i === drag.from) return drag.dy
-    if (drag.from < drag.insertAt && i > drag.from && i <= drag.insertAt) return -drag.rowH
-    if (drag.from > drag.insertAt && i >= drag.insertAt && i < drag.from) return drag.rowH
-    return 0
-  }
-
-  const toggleEdit = () => { haptic('light'); setDrag(null); setEditing(e => !e) }
+  const toggleEdit = () => { haptic('light'); drag.stop(); setEditing(e => !e) }
   const rowClass = (i) => (i === index ? 'on' : (i < index ? 'played' : ''))
   const sub = (t) => [t.artist, t.album].filter(Boolean).join(' · ')
 
@@ -3506,39 +3533,26 @@ function QueueScreen ({ items, index, skin, onJump, onMove, onRemove, onClear })
 
       {editing
         ? (
-          <ul className='tracks editing' style={drag ? { '--rowh': drag.rowH + 'px' } : undefined}>
-            {drag && (
-              <li className='drophl' aria-hidden style={{ top: drag.insertAt * drag.rowH + 'px', height: drag.rowH + 'px' }} />
-            )}
-            {items.map((t, i) => {
-              const lifted = drag && i === drag.from
-              return (
-                <li
-                  key={`${t.id}:${i}`}
-                  className={'editrow ' + rowClass(i) + (lifted ? ' lifted' : '')}
-                  style={{
-                    transform: `translateY(${rowShift(i)}px)` + (lifted ? ' scale(1.02)' : ''),
-                    transition: lifted ? 'none' : 'transform 180ms cubic-bezier(0.2,0,0,1)',
-                    zIndex: lifted ? 3 : 1
-                  }}
-                >
-                  <button
-                    className='plgrip' aria-label='Drag to reorder'
-                    onPointerDown={dragStart(i)} onPointerMove={dragMove}
-                    onPointerUp={dragEnd} onPointerCancel={dragEnd}
-                  >
-                    <DotsSixVertical size={20} weight='bold' />
-                  </button>
-                  <div className='meta'>
-                    <div className='t'>{t.title}</div>
-                    <div className='muted sm sub'>{sub(t)}</div>
-                  </div>
-                  <button className='rm' aria-label='Remove from queue' onClick={() => onRemove(i)}>
-                    <X size={17} weight='bold' />
-                  </button>
-                </li>
-              )
-            })}
+          <ul className='tracks editing'>
+            {drag.slot && <li className='drophl' aria-hidden style={drag.slot} />}
+            {items.map((t, i) => (
+              <li
+                key={`${t.id}:${i}`}
+                className={'editrow ' + rowClass(i) + (drag.lifted === i ? ' lifted' : '')}
+                style={drag.rowStyle(i)}
+              >
+                <button className='plgrip' aria-label='Drag to reorder' {...drag.grip(i)}>
+                  <DotsSixVertical size={20} weight='bold' />
+                </button>
+                <div className='meta'>
+                  <div className='t'>{t.title}</div>
+                  <div className='muted sm sub'>{sub(t)}</div>
+                </div>
+                <button className='rm' aria-label='Remove from queue' onClick={() => onRemove(i)}>
+                  <X size={17} weight='bold' />
+                </button>
+              </li>
+            ))}
           </ul>
           )
         : (
@@ -3909,7 +3923,10 @@ function Library ({
   const canSwitch = !!(merged?.merged && merged.libraries?.length >= 2)
 
   const onTouchStart = (e) => {
-    startY.current = window.scrollY <= 0 && !refreshing ? e.touches[0].clientY : null
+    // Not with two fingers, and not while zoomed in: that is moving around the page.
+    const zoomed = (window.visualViewport?.scale || 1) > 1.01
+    startY.current = window.scrollY <= 0 && !refreshing && !zoomed && e.touches.length === 1 ? e.touches[0].clientY : null
+    if (e.touches.length > 1) setPull(0)
   }
   const onTouchMove = (e) => {
     if (startY.current == null) return
@@ -5789,7 +5806,6 @@ function PlaylistScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, on
   const [err, setErr] = useState(null)
   const [editing, setEditing] = useState(false)
   const [nm, setNm] = useState('')
-  const [drag, setDrag] = useState(null)     // { from, dy, insertAt, rowH } during a drag
   const [removing, setRemoving] = useState([]) // _k of rows fading out
 
   useEffect(() => {
@@ -5858,42 +5874,7 @@ function PlaylistScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, on
     commit(rawIds, nextTracks)
   }
 
-  // Drag reorder, PearList-style: the grip captures the pointer (touch-action:none in CSS
-  // stops the page scrolling under the finger). The lifted row follows the finger; the
-  // other rows slide by one to open a gap, and a highlight marks where it will land. The
-  // list keeps its DOM order and moves rows with transforms, so nothing remounts mid-drag.
-  const dragStart = (i) => (e) => {
-    const li = e.currentTarget.closest('li')
-    const h = li?.offsetHeight || 64
-    try { e.currentTarget.setPointerCapture(e.pointerId) } catch {}
-    haptic('medium')
-    setDrag({ from: i, dy: 0, insertAt: i, rowH: h, y0: e.clientY })
-  }
-  const dragMove = (e) => {
-    setDrag(d => {
-      if (!d) return d
-      const dy = e.clientY - d.y0
-      const insertAt = Math.max(0, Math.min(tracks.length - 1, d.from + Math.round(dy / d.rowH)))
-      if (insertAt !== d.insertAt) { try { haptic('light') } catch {} }
-      return { ...d, dy, insertAt }
-    })
-  }
-  const dragRef = useRef(null)
-  dragRef.current = drag
-  const dragEnd = () => {
-    const d = dragRef.current
-    setDrag(null)
-    if (d) reorderTo(d.from, d.insertAt)
-  }
-
-  // Where does row `i` sit right now (its transform), given a live drag?
-  const rowShift = (i) => {
-    if (!drag) return 0
-    if (i === drag.from) return drag.dy // the lifted row follows the finger
-    if (drag.from < drag.insertAt && i > drag.from && i <= drag.insertAt) return -drag.rowH
-    if (drag.from > drag.insertAt && i >= drag.insertAt && i < drag.from) return drag.rowH
-    return 0
-  }
+  const drag = useRowDrag(reorderTo)
 
   const saveName = () => {
     const n = nm.trim()
@@ -5968,33 +5949,20 @@ function PlaylistScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, on
           )
         : editing
           ? (
-            <ul className='tracks editing' style={drag ? { '--rowh': drag.rowH + 'px' } : undefined}>
-              {drag && (
-                <li className='drophl' aria-hidden style={{ top: drag.insertAt * drag.rowH + 'px', height: drag.rowH + 'px' }} />
-              )}
+            <ul className='tracks editing'>
+              {drag.slot && <li className='drophl' aria-hidden style={drag.slot} />}
               {tracks.map((t, i) => {
-                const lifted = drag && i === drag.from
                 const gone = removing.includes(t._k)
                 return (
                   <li
                     key={t._k}
-                    className={'editrow' + (lifted ? ' lifted' : '') + (gone ? ' removing' : '')}
+                    className={'editrow' + (drag.lifted === i ? ' lifted' : '') + (gone ? ' removing' : '')}
                     // A removing row hands all styling to the .removing class (its inline
                     // transition would otherwise block the fade); everyone else gets the
                     // live drag transform.
-                    style={gone
-                      ? undefined
-                      : {
-                          transform: `translateY(${rowShift(i)}px)` + (lifted ? ' scale(1.02)' : ''),
-                          transition: lifted ? 'none' : 'transform 180ms cubic-bezier(0.2,0,0,1)',
-                          zIndex: lifted ? 3 : 1
-                        }}
+                    style={gone ? undefined : drag.rowStyle(i)}
                   >
-                    <button
-                      className='plgrip' aria-label='Drag to reorder'
-                      onPointerDown={dragStart(i)} onPointerMove={dragMove}
-                      onPointerUp={dragEnd} onPointerCancel={dragEnd}
-                    >
+                    <button className='plgrip' aria-label='Drag to reorder' {...drag.grip(i)}>
                       <DotsSixVertical size={20} weight='bold' />
                     </button>
                     <div className='meta'>
