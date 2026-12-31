@@ -193,3 +193,28 @@ test('src/bare.js records the decision from peerInfo, and tolerates it being abs
     'the peerInfo guard is gone. hyperdht calls the SERVER-side relayThrough with no ' +
     'arguments at all, so an unguarded read throws on every inbound connection.')
 })
+
+// The shell's own function, run with a stand-in player: a yes starts the song the relay
+// question held back, and never one that was paused.
+test('a yes starts the refused song, not a paused one', () => {
+  const shell = fs.readFileSync(path.join(ROOT, 'app/index.tsx'), 'utf8')
+  const i = shell.indexOf('  function playRefused () {')
+  assert.notEqual(i, -1, 'no function playRefused in app/index.tsx - renamed?')
+  const src = shell.slice(i, shell.indexOf('\n  }\n', i) + 4).replace('const st: any =', 'const st =')
+  const starts = (player, cast = false) => {
+    let n = 0
+    const ref = (current) => ({ current })
+    new Function('player', 'castMode', 'queueRef', 'indexRef', 'mix', 'play', src + '\nplayRefused()')(
+      ref(player), ref(cast), ref([]), ref(0), ref(null), () => { n++ })
+    return n === 1
+  }
+  const status = (s, playing = false) => ({ playing, currentStatus: s })
+  const waiting = 'waitingToPlayAtSpecifiedRate'
+  assert.equal(starts(status({ playWhenReady: true, timeControlStatus: 'paused' })), true, 'Android, refused')
+  assert.equal(starts(status({ playWhenReady: false, timeControlStatus: 'paused' })), false, 'Android, paused')
+  assert.equal(starts(status({ timeControlStatus: waiting })), true, 'iPhone, refused')
+  assert.equal(starts(status({ timeControlStatus: 'paused' })), false, 'iPhone, paused')
+  assert.equal(starts(status({ timeControlStatus: 'playing' }, true)), false, 'something else plays by now')
+  assert.equal(starts(status({ playWhenReady: true }), true), false, 'casting to a speaker')
+  assert.equal(starts(null), false, 'no player')
+})

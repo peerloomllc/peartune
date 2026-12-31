@@ -892,7 +892,11 @@ export default function App () {
   // something else is playing by now.
   function playRefused () {
     const p = player.current
-    if (!p || castMode.current || p.playing || (p as any).currentStatus?.playWhenReady === false) return
+    if (!p || castMode.current || p.playing) return
+    // An iPhone does not report playWhenReady, but there a refused song is "waiting" and a
+    // paused one is "paused". Android calls both "paused".
+    const st: any = p.currentStatus
+    if (st?.playWhenReady === undefined ? st?.timeControlStatus === 'paused' : !st.playWhenReady) return
     return play({ queue: queueRef.current, index: indexRef.current, mix: mix.current })
   }
 
