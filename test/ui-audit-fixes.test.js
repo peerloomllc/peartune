@@ -77,3 +77,10 @@ test('QueueScreen sets up its drag before its empty-queue early return', () => {
   const retPos = block.indexOf('if (!items.length)')
   assert.ok(refPos >= 0 && retPos >= 0 && refPos < retPos, 'a hook must run before the early return')
 })
+
+test('a cut-off download says so and can be finished from Downloads', () => {
+  assert.match(APP, /a\.complete === false && <span className='dlbadge'>\{pinning\[a\.id\] \? 'Downloading…' : 'Not finished'\}/)
+  const screen = APP.slice(APP.indexOf('function DownloadScreen'), APP.indexOf('function FavoritesView'))
+  assert.match(screen, /pinning \? 'Downloading…' : dl\?\.complete === false \? 'Not finished' : 'Downloaded'/)
+  assert.match(screen, /<DownloadButton pinning=\{pinning\} onPin=\{onPin\} label='Finish download' \/>/)
+})
