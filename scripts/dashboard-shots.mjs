@@ -193,6 +193,7 @@ try {
   // are worth a shot, and the operator guide walks them in that order.
   if (await clickText('pair a device')) {
     await sleep(700)
+    if (await clickText('hears everything')) await sleep(300) // or the code stays locked
     await shoot(ctx, 'dashboard-pair-modal')
 
     if (await clickText('show pairing code')) {
