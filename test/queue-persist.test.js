@@ -78,3 +78,63 @@ test('the UI retries the restore when the host connects', () => {
   const handler = UI.slice(i, UI.indexOf('\n      })', i))
   assert.match(handler, /call\('restore'\)/, 'host:connected must re-run restore')
 })
+
+// Seen on the TCL 2026-12-31 with several libraries: the UI asks for the queue at start and again
+// for each library that connects. The runs overlapped, the first stopped before it told the page
+// or went to the saved place, and the next one found a player and did neither.
+test('restores that overlap still show the queue at its saved place', async () => {
+  const handler = SHELL.match(/\n\s+restore: (\(\) => .*),\n/)[1]
+  const src = (body('restoreQueue') + body('persistQueue')).replace(/: any|: string\[\]|: number \| null/g, '')
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  async function run (startsMs, { failFirst = false } = {}) {
+    const said = []
+    const player = { current: null }
+    let reads = 0
+    const saved = { items: [{ id: 'a' }, { id: 'b' }], index: 1, positionMs: 42000 }
+    const args = {
+      player,
+      restoring: { current: Promise.resolve() },
+      indexRef: { current: 0 },
+      queueRef: { current: [] },
+      shuffleRef: { current: false },
+      repeatRef: { current: 0 },
+      mix: { current: null },
+      playSeq: { current: 0 },
+      lastPersist: { current: 0 },
+      posRef: { current: 0 },
+      switchDrain: { current: null },
+      onHandedOff: () => {},
+      call: async (method, a) => {
+        if (method === 'saveQueueState') { said.push('saved ' + a.positionMs); return {} }
+        await wait(3)
+        if (method !== 'loadQueueState') return { url: 'u', port: 1 }
+        if (failFirst && reads++ === 0) throw new Error('not reachable')
+        return saved
+      },
+      ensurePlayer: async () => {
+        await wait(20)
+        player.current = { seekTo: (s) => said.push('at ' + s), pause: () => {} }
+        setTimeout(() => persistQueue(), 0) // the player's first report, still at 0:00
+        return player.current
+      },
+      px: () => null,
+      announce: () => said.push('shown'),
+      announceToUi: () => said.push('shown'),
+      pushStatus: () => {},
+      toWeb: () => {}
+    }
+    const [restore, persistQueue] = new Function(...Object.keys(args), src + '\nreturn [' + handler + ', persistQueue]')(...Object.values(args))
+    await Promise.all(startsMs.map(async (ms) => { await wait(ms); return restore() }))
+    await wait(5)
+    return said
+  }
+
+  for (const starts of [[0], [0, 5], [0, 14], [0, 14, 28], [0, 5, 10, 15, 20, 25, 30]]) {
+    const said = await run(starts)
+    assert.ok(said.includes('shown'), `nobody told the page: ${starts}`)
+    assert.equal(said.filter((x) => x === 'at 42').length, 1, `went to the saved place: ${starts}`)
+    assert.ok(!said.includes('saved 0'), `the saved place was overwritten: ${starts}`)
+  }
+  assert.ok((await run([0, 1], { failFirst: true })).includes('at 42'), 'a failed run must not block the next')
+})
