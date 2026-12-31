@@ -26,6 +26,8 @@ case "${1:-}" in
   upgrade|failed-upgrade|abort-install|abort-upgrade|disappear) exit 0 ;;
 esac
 
+rm -f /usr/bin/peartune-desktop || true
+
 # Who did we install this for? SUDO_USER covers `sudo apt remove`. A GUI software
 # centre goes through PackageKit and sets nothing, so fall back to finding whose
 # home actually holds the unit file - which is exact, because postinst is the only
