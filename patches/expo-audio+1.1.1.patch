@@ -1,8 +1,8 @@
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
-index 49a53af..5ff40e8 100644
+index 49a53af..5ceff75 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioModule.kt
-@@ -422,6 +422,130 @@ class AudioModule : Module() {
+@@ -422,6 +422,128 @@ class AudioModule : Module() {
          }
        }
  
@@ -88,9 +88,7 @@ index 49a53af..5ff40e8 100644
 +
 +      Function("skipToPrevious") { player: AudioPlayer ->
 +        runOnMain {
-+          // ExoPlayer's own convention: restart the current track unless we are
-+          // near its start, in which case step back one.
-+          player.ref.seekToPrevious()
++          player.skipToPrevious()
 +        }
 +      }
 +
@@ -133,7 +131,7 @@ index 49a53af..5ff40e8 100644
        Function("setActiveForLockScreen") { ref: AudioPlayer, active: Boolean, metadata: Metadata?, options: AudioLockScreenOptions? ->
          runOnMain {
            ref.setActiveForLockScreen(active, metadata, options)
-@@ -434,6 +558,13 @@ class AudioModule : Module() {
+@@ -434,6 +556,13 @@ class AudioModule : Module() {
          }
        }
  
@@ -148,7 +146,7 @@ index 49a53af..5ff40e8 100644
          runOnMain {
            ref.clearLockScreenControls()
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-index 320062e..1b4c581 100644
+index 320062e..298243c 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 @@ -13,6 +13,7 @@ import androidx.media3.common.Player
@@ -215,7 +213,7 @@ index 320062e..1b4c581 100644
  
    private var playerScope = CoroutineScope(Dispatchers.Default)
    private var samplingEnabled = false
-@@ -100,12 +128,118 @@ class AudioPlayer(
+@@ -100,12 +128,125 @@ class AudioPlayer(
      startUpdating()
    }
  
@@ -299,6 +297,13 @@ index 320062e..1b4c581 100644
 +    currentQueueIndex = index
 +  }
 +
++  // Restart the current track unless we are near its start, in which case step back one.
++  // ExoPlayer's own seekToPrevious does that too, except in a stream without a length (a
++  // transcode): it takes that for a live one and always steps back.
++  fun skipToPrevious() {
++    if (ref.currentPosition > ref.maxSeekToPreviousPosition) ref.seekTo(0L) else ref.seekToPrevious()
++  }
++
 +  // PearTune patch: APPEND to the playlist ("add to queue").
 +  //
 +  // addMediaSources, NOT setMediaSources: the whole point is that what is playing
@@ -336,7 +341,7 @@ index 320062e..1b4c581 100644
      }
    }
  
-@@ -117,11 +251,30 @@ class AudioPlayer(
+@@ -117,11 +258,30 @@ class AudioPlayer(
    }
  
    fun clearLockScreenControls() {
@@ -368,7 +373,7 @@ index 320062e..1b4c581 100644
    private fun startUpdating() {
      updateJob?.cancel()
      updateJob = flow {
-@@ -144,6 +297,7 @@ class AudioPlayer(
+@@ -144,6 +304,7 @@ class AudioPlayer(
    private fun addPlayerListeners() = ref.addListener(object : Player.Listener {
      override fun onIsPlayingChanged(isPlaying: Boolean) {
        playing = isPlaying
@@ -376,7 +381,7 @@ index 320062e..1b4c581 100644
        playerScope.launch {
          sendPlayerUpdate(mapOf("playing" to isPlaying))
        }
-@@ -163,6 +317,8 @@ class AudioPlayer(
+@@ -163,6 +324,8 @@ class AudioPlayer(
      }
  
      override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -385,7 +390,7 @@ index 320062e..1b4c581 100644
        playerScope.launch {
          sendPlayerUpdate()
        }
-@@ -218,7 +374,10 @@ class AudioPlayer(
+@@ -218,7 +381,10 @@ class AudioPlayer(
        "isLoaded" to if (ref.playbackState == Player.STATE_ENDED) true else isLoaded,
        "playbackRate" to ref.playbackParameters.speed,
        "shouldCorrectPitch" to preservesPitch,
@@ -398,10 +403,18 @@ index 320062e..1b4c581 100644
    }
  
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 04486e2..d70f87f 100644
+index 04486e2..5a4b6f1 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-@@ -62,11 +62,11 @@ class AudioControlsService : MediaSessionService() {
+@@ -17,6 +17,7 @@ import android.os.IBinder
+ import android.os.Looper
+ import androidx.annotation.OptIn
+ import androidx.core.app.NotificationCompat
++import androidx.media3.common.ForwardingPlayer
+ import androidx.media3.common.Player
+ import androidx.media3.common.util.UnstableApi
+ import androidx.media3.session.CommandButton
+@@ -62,11 +63,11 @@ class AudioControlsService : MediaSessionService() {
        }
  
        ACTION_SEEK_FORWARD -> withPlayerOnAppThread { player ->
@@ -415,7 +428,7 @@ index 04486e2..d70f87f 100644
        }
      }
  
-@@ -132,6 +132,11 @@ class AudioControlsService : MediaSessionService() {
+@@ -132,6 +133,11 @@ class AudioControlsService : MediaSessionService() {
      return builder.build()
    }
  
@@ -427,7 +440,7 @@ index 04486e2..d70f87f 100644
    private fun updateSessionCustomLayout(isPlaying: Boolean) {
      val session = mediaSession ?: return
      val customLayout = mutableListOf<CommandButton>()
-@@ -139,7 +144,7 @@ class AudioControlsService : MediaSessionService() {
+@@ -139,7 +145,7 @@ class AudioControlsService : MediaSessionService() {
      // Add seek backward button if enabled
      if (currentOptions?.showSeekBackward == true) {
        customLayout.add(
@@ -436,7 +449,7 @@ index 04486e2..d70f87f 100644
            .setDisplayName("Seek Backward")
            .setEnabled(true)
            .setSessionCommand(SessionCommand(ACTION_SEEK_BACKWARD, Bundle.EMPTY))
-@@ -159,7 +164,7 @@ class AudioControlsService : MediaSessionService() {
+@@ -159,7 +165,7 @@ class AudioControlsService : MediaSessionService() {
      // Add seek forward button if enabled
      if (currentOptions?.showSeekForward == true) {
        customLayout.add(
@@ -445,7 +458,27 @@ index 04486e2..d70f87f 100644
            .setDisplayName("Seek Forward")
            .setEnabled(true)
            .setSessionCommand(SessionCommand(ACTION_SEEK_FORWARD, Bundle.EMPTY))
-@@ -322,6 +327,12 @@ class AudioControlsService : MediaSessionService() {
+@@ -222,7 +228,18 @@ class AudioControlsService : MediaSessionService() {
+     if (player != null) {
+       mediaSession?.release()
+ 
+-      val session = MediaSession.Builder(this, player.ref)
++      // PearTune patch: the lock screen and headsets get the same Previous as the app, also in a
++      // stream without a length (see AudioPlayer.skipToPrevious).
++      val controlled = object : ForwardingPlayer(player.ref) {
++        override fun seekToPrevious() = player.skipToPrevious()
++
++        // In the first song of such a stream ExoPlayer says there is no Previous at all.
++        override fun getAvailableCommands(): Player.Commands =
++          super.getAvailableCommands().buildUpon().add(Player.COMMAND_SEEK_TO_PREVIOUS).build()
++
++        override fun isCommandAvailable(command: Int) = availableCommands.contains(command)
++      }
++      val session = MediaSession.Builder(this, controlled)
+         .setCallback(AudioMediaSessionCallback())
+         .build()
+ 
+@@ -322,6 +339,12 @@ class AudioControlsService : MediaSessionService() {
    override fun onDestroy() {
      super.onDestroy()
      instance = null
@@ -458,7 +491,7 @@ index 04486e2..d70f87f 100644
      try {
        scope.cancel()
      } catch (e: Exception) {
-@@ -340,7 +351,34 @@ class AudioControlsService : MediaSessionService() {
+@@ -340,7 +363,34 @@ class AudioControlsService : MediaSessionService() {
      const val ACTION_SEEK_FORWARD = "expo.modules.audio.action.SEEK_FORWARD"
      const val ACTION_SEEK_BACKWARD = "expo.modules.audio.action.SEEK_REWIND"
  
