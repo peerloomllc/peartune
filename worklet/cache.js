@@ -42,6 +42,8 @@ class AudioCache {
     this.cap = cap
     this.log = log
     this.index = this._load()
+    // Files an earlier run was still writing when the app was closed.
+    this._sweepParts()
   }
 
   _file (id) { return path.join(this.dir, id) }
@@ -193,10 +195,14 @@ class AudioCache {
     for (const id of Object.keys(this.index)) { try { fs.unlinkSync(this._file(id)) } catch {} }
     this.index = {}
     this._save()
-    // Sweep any orphaned .part temp files too.
+    this._sweepParts()
+  }
+
+  // createSink's temp files: `<id>.part.<n>`.
+  _sweepParts () {
     try {
       for (const f of fs.readdirSync(this.dir)) {
-        if (f.endsWith('.part')) { try { fs.unlinkSync(path.join(this.dir, f)) } catch {} }
+        if (/\.part\.\d+$/.test(f)) { try { fs.unlinkSync(path.join(this.dir, f)) } catch {} }
       }
     } catch {}
   }
