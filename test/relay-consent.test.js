@@ -195,26 +195,27 @@ test('src/bare.js records the decision from peerInfo, and tolerates it being abs
 })
 
 // The shell's own function, run with a stand-in player: a yes starts the song the relay
-// question held back, and never one that was paused.
-test('a yes starts the refused song, not a paused one', () => {
+// question held back. One that was paused is loaded again and stays paused.
+test('a yes starts the refused song, and loads a paused one again', async () => {
   const shell = fs.readFileSync(path.join(ROOT, 'app/index.tsx'), 'utf8')
-  const i = shell.indexOf('  function playRefused () {')
+  const i = shell.indexOf('  async function playRefused () {')
   assert.notEqual(i, -1, 'no function playRefused in app/index.tsx - renamed?')
   const src = shell.slice(i, shell.indexOf('\n  }\n', i) + 4).replace('const st: any =', 'const st =')
-  const starts = (player, cast = false) => {
-    let n = 0
+  const after = async (player, cast = false) => {
+    let did = 'nothing'
     const ref = (current) => ({ current })
-    new Function('player', 'castMode', 'queueRef', 'indexRef', 'mix', 'play', src + '\nplayRefused()')(
-      ref(player), ref(cast), ref([]), ref(0), ref(null), () => { n++ })
-    return n === 1
+    await new Function('player', 'castMode', 'queueRef', 'indexRef', 'mix', 'call', 'play', 'loadQueueOnPlayer', src + '\nreturn playRefused()')(
+      ref(player), ref(cast), ref([]), ref(0), ref(null), async () => ({ items: [] }),
+      () => { did = 'plays' }, (saved, start) => { did = start ? 'plays' : 'loaded, paused' })
+    return did
   }
   const status = (s, playing = false) => ({ playing, currentStatus: s })
   const waiting = 'waitingToPlayAtSpecifiedRate'
-  assert.equal(starts(status({ playWhenReady: true, timeControlStatus: 'paused' })), true, 'Android, refused')
-  assert.equal(starts(status({ playWhenReady: false, timeControlStatus: 'paused' })), false, 'Android, paused')
-  assert.equal(starts(status({ timeControlStatus: waiting })), true, 'iPhone, refused')
-  assert.equal(starts(status({ timeControlStatus: 'paused' })), false, 'iPhone, paused')
-  assert.equal(starts(status({ timeControlStatus: 'playing' }, true)), false, 'something else plays by now')
-  assert.equal(starts(status({ playWhenReady: true }), true), false, 'casting to a speaker')
-  assert.equal(starts(null), false, 'no player')
+  assert.equal(await after(status({ playWhenReady: true, timeControlStatus: 'paused' })), 'plays', 'Android, refused')
+  assert.equal(await after(status({ playWhenReady: false, timeControlStatus: 'paused' })), 'loaded, paused', 'Android, paused')
+  assert.equal(await after(status({ timeControlStatus: waiting })), 'plays', 'iPhone, refused')
+  assert.equal(await after(status({ timeControlStatus: 'paused' })), 'loaded, paused', 'iPhone, paused')
+  assert.equal(await after(status({ timeControlStatus: 'playing' }, true)), 'nothing', 'something else plays by now')
+  assert.equal(await after(status({ playWhenReady: true }), true), 'nothing', 'casting to a speaker')
+  assert.equal(await after(null), 'nothing', 'no player')
 })
