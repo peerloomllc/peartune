@@ -51,6 +51,8 @@ peartune-desktop --install-service     # writes the unit, enables it, starts it
 peartune-desktop --uninstall-service   # stops and removes it; your library is untouched
 ```
 
+The AppImage has no such command, so use the file itself: `./PearTune-*.AppImage --install-service`.
+
 Linger is the part that matters and it needs root, so `--install-service` tells you when
 it is missing rather than claiming success: `sudo loginctl enable-linger $USER`. Without
 it the unit still dies at logout, which is the thing this exists to fix.
@@ -168,7 +170,7 @@ service to people who may not want one, is the worse trade.
 | --- | --- |
 | **macOS** | `bash /Applications/PearTune.app/Contents/Resources/uninstall.sh` (run `--uninstall-service` first if you installed the daemon) |
 | **Windows** | the usual Add/Remove Programs entry (its uninstaller removes the service) |
-| **Linux** | `sudo apt remove peartune-desktop`, or `peartune-desktop --uninstall-service` for the AppImage |
+| **Linux** | `sudo apt remove peartune-desktop`, or `./PearTune-*.AppImage --uninstall-service` for the AppImage |
 
 All three **keep your library by default** - `~/Library/Application Support/peartune-desktop/data`
 on macOS, `%APPDATA%\peartune-desktop\data` on Windows, `~/.config/peartune-desktop/data`

@@ -97,3 +97,13 @@ test('the .deb sets up the sandbox helper, also without a known user', () => {
   const at = postinst.indexOf('chmod 4755 "$INSTALL_ROOT/chrome-sandbox"')
   assert.ok(at > 0 && at < postinst.indexOf('exit 0'))
 })
+
+test('the .deb has the peartune-desktop command it names, also without a known user', () => {
+  const script = (name) => fs.readFileSync(path.join(__dirname, '..', 'desktop', 'installer', 'linux', name), 'utf8')
+  const postinst = script('postinst.sh')
+  const at = postinst.indexOf('ln -sf "$BIN" /usr/bin/peartune-desktop')
+  assert.ok(at > 0 && at < postinst.indexOf('exit 0'))
+  // An update runs the old version's postrm too, and must not lose the command.
+  const postrm = script('postrm.sh')
+  assert.ok(postrm.indexOf('rm -f /usr/bin/peartune-desktop') > postrm.indexOf('exit 0 ;;'))
+})

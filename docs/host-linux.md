@@ -64,7 +64,7 @@ sudo dpkg -i peartune-desktop_*_amd64.deb                  # .deb
 
 **The `.deb` sets it up as a proper background service**, so your library keeps serving
 after you log out and starts again at boot. The AppImage runs as a login-item tray app
-instead; to give it the same treatment, run `peartune-desktop --install-service` once.
+instead; to give it the same treatment, run `./PearTune-*.AppImage --install-service` once.
 
 <details>
 <summary>Build it yourself instead</summary>
