@@ -10,6 +10,7 @@
 
 import { build } from 'esbuild'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { licenses } from './licenses.mjs'
 
 await build({
   entryPoints: ['src/ui/main.jsx'],
@@ -20,7 +21,8 @@ await build({
   // shipped. See the comment on APP_VERSION in src/ui/App.jsx for why this is not a constant.
   define: {
     'process.env.NODE_ENV': '"production"',
-    __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync('app.json', 'utf8')).expo.version)
+    __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync('app.json', 'utf8')).expo.version),
+    __LICENSES__: JSON.stringify(licenses())
   },
   outfile: 'assets/app-ui.bundle',
   legalComments: 'none'
