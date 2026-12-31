@@ -21,6 +21,7 @@ const { PearTuneHost } = require('../../vendor/host/server')
 const { startDashboard } = require('../../vendor/host/ui/server')
 const { createUpdateChecker } = require('../../vendor/host/update-check')
 const { UpdateApplier } = require('../../vendor/host/update-apply')
+const { loginItem } = require('./login-item')
 
 const PORT = 8741
 const BIND = '127.0.0.1'
@@ -33,6 +34,7 @@ let host = null
 let dashboard = null
 let tray = null
 let updateChecker = null
+const startAtLogin = loginItem(app)
 // True when a systemd user service already owns the host and this tray process is
 // just a client. See adoptOrStart().
 let serviceOwned = false
@@ -93,6 +95,7 @@ async function main () {
     // Default the library to the OS Music folder; the operator can point it
     // anywhere (or at a Jellyfin/Subsonic server) from the dashboard.
     const musicDir = app.getPath('music')
+    startAtLogin.firstStart(dataDir)
     host = new PearTuneHost({
       dataDir,
       musicDir,
@@ -152,12 +155,6 @@ async function main () {
   }
 
   createTray()
-
-  // Run at login by default (a host that only runs when you open it is not a host).
-  if (app.isPackaged) {
-    // --hidden lets us tell a login auto-start from a manual launch (see openedAtLogin).
-    try { app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] }) } catch {}
-  }
 
   // On a manual launch, open the dashboard so the user sees something happened; on a
   // login auto-start, stay quiet in the tray.
@@ -245,14 +242,29 @@ function refreshMenu () {
         { type: 'separator' }]
     : []
 
-  tray.setContextMenu(Menu.buildFromTemplate([
+  const loginRow = startAtLogin.offered
+    ? [{
+        id: 'login',
+        type: 'checkbox',
+        label: 'Start at login',
+        checked: startAtLogin.on(),
+        click: () => { startAtLogin.set(!startAtLogin.on()); refreshMenu() }
+      }]
+    : []
+
+  const menu = Menu.buildFromTemplate([
     ...updateItem,
     { label: 'Open dashboard', click: openDashboard },
+    ...loginRow,
     { type: 'separator' },
     ...ownership,
     { label: `PearTune ${app.getVersion()}`, enabled: false },
     { label: serviceOwned ? 'Quit (leaves the host running)' : 'Quit PearTune', click: () => app.quit() }
-  ]))
+  ])
+  // It can also be changed in the system's own settings.
+  const row = menu.getMenuItemById('login')
+  if (row) menu.on('menu-will-show', () => { row.checked = startAtLogin.on() })
+  tray.setContextMenu(menu)
 }
 
 // No windows, ever: never quit just because a window closed (this is a background

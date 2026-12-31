@@ -25,8 +25,8 @@
 // the raw-folder path a first-class citizen rather than a fallback nobody tests.
 
 const crypto = require('crypto')
-const { Readable } = require('stream')
-const { hasFfmpeg, spawnTranscode } = require('../transcode')
+const { hasFfmpeg } = require('../transcode')
+const { transcodeUpstream } = require('../local-source')
 const { parsePlain, fromTimedLines } = require('../lyrics')
 const { makeGain } = require('../../protocol/gain')
 const { trackId } = require('../../protocol/ids')
@@ -662,11 +662,9 @@ class SubsonicAdapter {
     // ffmpeg the moment the reader closes. No ffmpeg -> upstream transcode from the
     // start (from second 0 if an offset was asked for - ping's caps already said so).
     if (transcoding && await hasFfmpeg()) {
-      const raw = await fetchConnect(this._url('stream', { id: songId, format: 'raw' }))
-      if (raw.ok && raw.body) {
-        const out = spawnTranscode(Readable.fromWeb(raw.body), { format, bitrate, timeOffsetMs })
-        if (out) return out
-      }
+      const raw = this._url('stream', { id: songId, format: 'raw' })
+      const out = await transcodeUpstream((range) => fetchConnect(raw, range ? { headers: { range } } : {}), { format, bitrate, timeOffsetMs })
+      if (out) return out
       // fall through: upstream transcode from the start beats silence
     }
 

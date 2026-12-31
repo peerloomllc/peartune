@@ -888,6 +888,14 @@ export default function App () {
     }
   }
 
+  // The relay was just allowed: start the song it refused. Not after a pause, and not when
+  // something else is playing by now.
+  function playRefused () {
+    const p = player.current
+    if (!p || castMode.current || p.playing || (p as any).currentStatus?.playWhenReady === false) return
+    return play({ queue: queueRef.current, index: indexRef.current, mix: mix.current })
+  }
+
   // Add to queue: append to what is ALREADY playing, without touching it.
   //
   // The native side is addMediaSources, not setMediaSources (see the expo-audio
@@ -2020,6 +2028,7 @@ export default function App () {
     // forever - and `seekTo` fires on every frame of a scrub.
     const local: Record<string, () => any> = {
       play: () => play(msg.args),
+      playRefused: () => playRefused(),
       enqueue: () => enqueue(msg.args),
       playNext: () => playNext(msg.args),
       gainMode: () => setGainMode(msg.args),
