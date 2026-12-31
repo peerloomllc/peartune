@@ -39,7 +39,7 @@
 #   GITHUB_REMOTE                - git remote name (default: github, then origin)
 #   PLAY_SERVICE_ACCOUNT_JSON    - path to GCP service account JSON for Play upload
 #   PLAY_TRACK                   - Play track: internal / alpha / beta / production
-#                                  (default: alpha)
+#                                  (default: production)
 #   PLAY_QUOTA_PROJECT           - GCP project ID for Play API quota when using ADC
 #   ASC_KEY_ID                   - App Store Connect API key ID
 #   ASC_ISSUER_ID                - App Store Connect API issuer ID
