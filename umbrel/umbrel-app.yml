@@ -26,7 +26,8 @@ description: >-
   PearTune connects your phone straight to this machine over an encrypted
   peer-to-peer connection (the Hypercore Protocol). No port forwarding, no VPN, no
   dynamic DNS, no account, and no copy of your library in anyone's cloud. The music
-  never leaves your hardware: it streams through the live connection while it plays.
+  stays on this machine and streams straight to the phone. Albums someone downloads
+  and songs they played recently are also kept on their phone, so they play offline.
 
 
   It reads your existing library. Point it at the Navidrome or Jellyfin you already
@@ -38,17 +39,18 @@ description: >-
 
 
   YOU decide who gets in. Every phone that pairs is a device on this dashboard, with
-  a name it chose and a person it belongs to. Revoke a device and the music stops
+  a name it chose and a person it belongs to. Revoke a device and streaming stops
   within a second, mid-song - not "on next login". Revoke a person and every device
-  they hold dies at once. There are no shared passwords or bearer tokens anywhere in
-  the design: every connection is authenticated by the phone's own key.
+  they hold dies at once. Phones need no password: each one is recognised by its own
+  key.
 
 
   That is what makes SHARING safe. Your library is not only for your own phones: let a
   friend or a family member in and they get their own place here, with their own
   devices, their own favourites and their own resume points - and no login to pass
   around. Hand out a guest pass that expires by itself, or cut someone off the moment
-  you want to. They never get a copy of a single file.
+  you want to. They can keep music on their phone to play offline. After you remove
+  them, it stops playing within 14 days.
 
 
   Pair a phone by scanning the QR code on this dashboard with the PearTune app.

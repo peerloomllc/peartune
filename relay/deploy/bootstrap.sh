@@ -7,6 +7,9 @@
 # It installs Node if missing, creates a service user + data dir, copies the relay
 # app to /opt/peartune-relay, installs prod deps, wires the systemd unit, starts it,
 # and prints the relay's public key (which you bake into protocol/relay.js).
+#
+# Logs are kept in memory only, for this whole computer, and older logs on disk are
+# deleted. Use a computer that does nothing else.
 set -euo pipefail
 
 REPO_RELAY_DIR="$(cd "$(dirname "$0")/.." && pwd)" # the relay/ dir this script lives under
@@ -31,6 +34,10 @@ cp -r "$REPO_RELAY_DIR"/index.js "$REPO_RELAY_DIR"/relay.js "$REPO_RELAY_DIR"/id
       "$REPO_RELAY_DIR"/package.json "$REPO_RELAY_DIR"/README.md "$REPO_RELAY_DIR"/deploy "$APP_DIR"/
 ( cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund )
 chown -R peartune: "$APP_DIR" "$DATA_DIR"
+
+echo "==> logs in memory only"
+echo "    For this whole computer. Older logs on disk are deleted."
+bash "$APP_DIR/deploy/set-log-retention.sh"
 
 echo "==> systemd"
 cp "$APP_DIR/deploy/peartune-relay.service" /etc/systemd/system/$SVC.service

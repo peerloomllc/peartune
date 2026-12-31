@@ -39,5 +39,4 @@ its About tab anyway, as a courtesy rather than an obligation.
 ## What is *not* bundled
 
 **Your music.** PearTune plays a library that lives on a machine the listener runs, streamed
-over a direct connection while it plays. No copy of it is made on anyone else's hardware, and
-none of it ships with the app.
+over a direct connection while it plays. None of it ships with the app.

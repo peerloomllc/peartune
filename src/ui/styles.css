@@ -1188,7 +1188,7 @@ button.wide { width: 100%; }
   max-height: 0; overflow: hidden;
   transition: max-height .35s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.acc .body.open { max-height: 640px; }
+.acc .body.open { max-height: 2400px; }
 .acc .inner {
   padding: 0 1rem 1rem; display: flex; flex-direction: column; gap: .6rem;
   color: var(--color-text-secondary); font-size: .875rem; line-height: 1.5;
