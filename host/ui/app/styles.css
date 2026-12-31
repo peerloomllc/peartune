@@ -369,6 +369,9 @@ input:focus, select:focus { outline: none; border-color: var(--primary); }
    scrim alone gives the same separation for free. */
 .overlay { position: fixed; inset: 0; z-index: 50; background: #0009; display: flex; align-items: center; justify-content: center; padding: 20px; animation: fade .15s ease; }
 @keyframes fade { from { opacity: 0; } }
+/* A question or a failure: over any window that is open. */
+.overlay.ask { z-index: 55; }
+.modal:focus { outline: none; }
 .modal { width: 100%; max-width: 420px; max-height: 88dvh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); padding: 20px; }
 /* Title centered; close button pinned to the top-right corner. */
 .modal-head { position: relative; display: flex; align-items: center; justify-content: center; min-height: 34px; margin-bottom: 14px; }
@@ -441,7 +444,6 @@ button.destructive { background: var(--bad); color: #fff; }
 
 /* toast */
 .toast { position: fixed; left: 50%; bottom: 84px; z-index: 60; background: var(--surface-hover); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 9px 15px; font-size: 13px; box-shadow: var(--shadow); max-width: 90vw; animation: toastRise .22s cubic-bezier(.2,.8,.2,1); }
-.toast.err { background: color-mix(in srgb, var(--bad) 90%, #000); color: #fff; border-color: var(--bad); }
 
 /* ---- appear animations ---------------------------------------------------- */
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -640,7 +642,8 @@ button.destructive { background: var(--bad); color: #fff; }
   /* Modals become full-width bottom sheets; the extra bottom padding keeps their
      last button clear of the Android nav bar / gesture area. */
   .overlay { padding: 0; align-items: flex-end; }
-  .modal { max-width: none; border-radius: 18px 18px 0 0; max-height: 92dvh; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+  .overlay.ask { padding: 16px; align-items: center; }
+  .modal:not(.confirm) { max-width: none; border-radius: 18px 18px 0 0; max-height: 92dvh; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
   .tabs button { font-size: 12px; padding: 9px 3px; }
 
   /* The person row wraps here - but .who (name + sub) had no floor, so instead of

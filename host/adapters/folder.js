@@ -203,6 +203,7 @@ class FolderAdapter {
       st = await fsp.stat(root)
     } catch (e) {
       if (e.code === 'EACCES' || e.code === 'EPERM') throw new Error(unreadable(root))
+      if (!inContainer()) throw new Error(notThere(root))
       const visible = await visibleMounts()
       throw new Error(
         `${root} does not exist inside the PearTune container. Only folders MOUNTED into the container are visible` +
@@ -1060,10 +1061,16 @@ const SYSTEM_DIRS = new Set([
 // What to tell the operator about a folder we may not read. On Windows the tray app can
 // give the service that right (desktop/src/main/windows.js).
 function unreadable (dir) {
+  if (inContainer()) return `${dir} cannot be read inside the PearTune container.`
   return process.platform === 'win32'
     ? `PearTune may not read ${dir}. Click the PearTune icon next to the clock, choose "Let PearTune read a folder" and pick this folder.`
-    : `${dir} cannot be read inside the PearTune container.`
+    : `${dir} cannot be read.`
 }
+
+// The image says so itself (host/Dockerfile), and the file is there in Docker and Podman.
+const inContainer = () => !!process.env.PEARTUNE_CONTAINER || fs.existsSync('/.dockerenv')
+
+const notThere = (dir) => `${dir} is not there. If it is on another drive, check that the drive is connected.`
 
 async function visibleMounts () {
   try {
@@ -1130,4 +1137,4 @@ function gainFromTags (md) {
   })
 }
 
-module.exports = { FolderAdapter, AUDIO_EXT, visibleMounts, unreadable, normalizeRoots }
+module.exports = { FolderAdapter, AUDIO_EXT, visibleMounts, unreadable, inContainer, notThere, normalizeRoots }

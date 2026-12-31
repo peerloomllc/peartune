@@ -8,6 +8,7 @@ import { useState, useEffect, useRef } from 'react'
 import { MusicNotes, X, CaretLeft, Folder } from '@phosphor-icons/react'
 import { api } from './api'
 import { Modal, notify } from './ui'
+import { inside } from './folders'
 
 const SERVERS = {
   subsonic: { label: 'Subsonic server', placeholder: 'http://localhost:4533' },
@@ -101,12 +102,10 @@ export function SourcePanel ({ state, refresh, toast, embedded = false, onSaved 
     // Overlapping folders are either redundant (a subfolder of one you already have)
     // or would supersede others (a parent of ones you have - which the scan drops,
     // and if that drops your PRIMARY folder every track id re-keys). Block both with
-    // a reason rather than silently doing something surprising. Container paths are posix.
-    const norm = s => s.replace(/\/+$/, '')
-    const inside = (a, b) => norm(a) === norm(b) || norm(a).startsWith(norm(b) + '/')
+    // a reason rather than silently doing something surprising.
     const parent = existing.find(r => inside(clean, r))
     if (parent) {
-      notify('Already covered', <>That folder is inside <span className='hl'>{parent}</span>, which you already have — its music is already included.</>)
+      notify('Already covered', <>That folder is inside <span className='hl'>{parent}</span>, which you already have. Its music is already included.</>)
       return
     }
     const children = existing.filter(r => inside(r, clean))
@@ -180,7 +179,7 @@ export function SourcePanel ({ state, refresh, toast, embedded = false, onSaved 
   const setAutoRescan = async (e) => {
     const min = Number(e.target.value)
     const r = await api('/api/rescan-interval', { minutes: min })
-    if (r.error || r.ok === false) return toast('Failed: ' + (r.error || 'could not set auto-rescan'), true)
+    if (r.error || r.ok === false) return notify('Could not change the automatic rescan', r.error)
     await refresh()
     const label = { 0: 'off', 15: 'every 15 minutes', 30: 'every 30 minutes', 60: 'every hour', 360: 'every 6 hours' }[min] || `every ${min} minutes`
     toast(min ? `Auto-rescan ${label}.` : 'Auto-rescan off.')
@@ -216,7 +215,7 @@ export function SourcePanel ({ state, refresh, toast, embedded = false, onSaved 
         {/* Music servers only: an Audiobookshelf found here belongs to the Audiobooks panel. */}
         {detected && detected.some(d => SERVERS[d.kind]) &&
           <div className='srcdetect'>
-            <span className='subtle'>Found on this server — tap to use its address:</span>
+            <span className='subtle'>Found on this server - tap to use its address:</span>
             <div className='srcdetect-row'>
               {detected.filter(d => SERVERS[d.kind]).map((d, i) =>
                 <button key={i} className='detectchip' onClick={() => useDetected(d)} title={d.url}>
@@ -228,7 +227,9 @@ export function SourcePanel ({ state, refresh, toast, embedded = false, onSaved 
         <div className='srcfields'>
           {kind === 'folder'
             ? <>
-                <label>Folders <span className='subtle'>— paths inside the PearTune container</span></label>
+                {state.container
+                  ? <label>Folders <span className='subtle'>- paths inside the PearTune container</span></label>
+                  : <label>Folders with your music</label>}
                 <div className='rootlist'>
                   {roots().length
                     ? roots().map((r, i) =>
@@ -240,10 +241,10 @@ export function SourcePanel ({ state, refresh, toast, embedded = false, onSaved 
                           </label>
                           <button className='iconbtn' aria-label={'Remove ' + r} onClick={() => removeRoot(r)}><X size={13} /></button>
                         </div>)
-                    : <div className='rootrow'><span className='subtle'>No folders yet — add one below.</span></div>}
+                    : <div className='rootrow'><span className='subtle'>No folders yet. Add one below.</span></div>}
                 </div>
                 <div className='pick'>
-                  <input value={newRoot} placeholder='/music' onChange={e => setNewRoot(e.target.value)}
+                  <input value={newRoot} placeholder={state.container ? '/music' : { win32: 'D:\\Music', darwin: '/Users/you/Music' }[state.platform] || '/home/you/Music'} onChange={e => setNewRoot(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter' && newRoot.trim()) { addRoot(newRoot); setNewRoot('') } }} />
                   <button className='ghost' onClick={() => { if (newRoot.trim()) { addRoot(newRoot); setNewRoot('') } else openBrowse() }}>{newRoot.trim() ? 'Add' : 'Browse…'}</button>
                 </div>
@@ -256,7 +257,7 @@ export function SourcePanel ({ state, refresh, toast, embedded = false, onSaved 
                 <label>Password</label>
                 <input type='password' value={c.password || ''} placeholder={c.hasPassword ? 'Unchanged' : 'Password'} onChange={e => set('password', e.target.value)} />
                 {kind === 'subsonic' && <>
-                  <label>API key <span className='subtle'>— optional; for servers that use one</span></label>
+                  <label>API key <span className='subtle'>- optional, for servers that use one</span></label>
                   <input type='password' value={c.apiKey || ''} placeholder={c.hasApiKey ? 'Unchanged' : 'Leave blank to use username and password'} onChange={e => set('apiKey', e.target.value)} />
                 </>}
               </>}
@@ -294,11 +295,12 @@ export function SourcePanel ({ state, refresh, toast, embedded = false, onSaved 
 
 function FolderBrowser ({ browse, onOpen, onUse }) {
   const path = browse.path || '/'
+  const drives = browse.name // the drives of a Windows computer: a place to look, not a folder
   const dirs = browse.dirs || []
   return (
     <div className='fb'>
       <div className='fb-head'>
-        <span className='fb-path' title={path}>{path}</span>
+        <span className='fb-path' title={path}>{drives || path}</span>
         {browse.here ? <span className='fb-count'>{browse.here} audio files</span> : null}
       </div>
       <div className='fb-list'>
@@ -316,7 +318,7 @@ function FolderBrowser ({ browse, onOpen, onUse }) {
                 {!dirs.length && !browse.here && <li><div className='fb-empty' style={{ height: 'auto', padding: '16px' }}>Nothing in here</div></li>}
               </ul>}
       </div>
-      <button className='block' onClick={() => onUse(path)}>Choose this folder</button>
+      <button className='block' disabled={!!drives} onClick={() => onUse(path)}>Choose this folder</button>
     </div>
   )
 }

@@ -213,7 +213,7 @@ function createTray () {
   const img = nativeImage.createFromPath(path.join(BUILD, mac ? 'trayTemplate.png' : 'tray-icon.png'))
   if (mac) img.setTemplateImage(true)
   tray = new Tray(img)
-  tray.setToolTip('PearTune host')
+  tray.setToolTip('PearTune server')
   refreshMenu()
   tray.on('click', openDashboard)
   tray.on('double-click', openDashboard)
@@ -236,7 +236,7 @@ function refreshMenu () {
   // only closes this tray icon and the library keeps serving. A user who cannot
   // tell those apart will eventually quit expecting one and get the other.
   const ownership = serviceOwned
-    ? [{ label: 'Host: running as a background service', enabled: false },
+    ? [{ label: 'Server: running in the background', enabled: false },
         ...(process.platform === 'win32' ? [{ label: 'Let PearTune read a folder…', click: letServiceRead }] : []),
         { label: 'Stop the background service…', click: () => { uninstallService(); app.quit() } },
         { type: 'separator' }]
@@ -260,7 +260,7 @@ function refreshMenu () {
     { type: 'separator' },
     ...ownership,
     { label: `PearTune ${app.getVersion()}`, enabled: false },
-    { label: serviceOwned ? 'Quit (leaves the host running)' : 'Quit PearTune', click: () => app.quit() }
+    { label: serviceOwned ? 'Quit (the server keeps running)' : 'Quit PearTune', click: () => app.quit() }
   ])
   // It can also be changed in the system's own settings.
   const row = menu.getMenuItemById('login')

@@ -8,7 +8,7 @@ import QRCode from 'qrcode'
 import { api, copyText, ago, until, fmtDur, platformLabel, shortKey, DONATE } from './api'
 import { loadThemePref, applyThemePref, resolveTheme } from './theme'
 import { PEAR_MARK } from './icon'
-import { Collapse, ConfirmHost, Modal, askConfirm } from './ui'
+import { Collapse, ConfirmHost, Modal, askConfirm, notify } from './ui'
 import { SourcePanel } from './SourcePanel'
 import { BooksPanel } from './BooksPanel'
 import { SpeakersPanel } from './SpeakersPanel'
@@ -51,10 +51,10 @@ export default function App () {
 
   useEffect(() => { applyThemePref(pref) }, [pref])
 
-  const toast = useCallback((msg, bad) => {
-    setNote({ msg, bad })
+  const toast = useCallback((msg) => {
+    setNote({ msg })
     clearTimeout(toast._t)
-    toast._t = setTimeout(() => setNote(null), bad ? 3600 : 2400)
+    toast._t = setTimeout(() => setNote(null), 2400)
   }, [])
 
   const refresh = useCallback(async () => {
@@ -100,7 +100,7 @@ export default function App () {
   const openSetup = () => { undismissSetup(); setSetup(true) }
 
   if (!state) {
-    return <div className='app'><div className='main'><div className='empty'>Connecting to the host…</div></div></div>
+    return <div className='app'><div className='main'><div className='empty'>Connecting to the server…</div></div></div>
   }
 
   if (setup) {
@@ -108,7 +108,7 @@ export default function App () {
       <>
         <SetupWizard state={state} refresh={refresh} toast={toast}
           isDark={isDark} onTheme={cycleTheme} onExit={leaveSetup} />
-        {note && <div className={'toast' + (note.bad ? ' err' : '')}>{note.msg}</div>}
+        {note && <div className='toast' role='status'>{note.msg}</div>}
         <ConfirmHost />
       </>
     )
@@ -186,7 +186,7 @@ export default function App () {
       {modal === 'pair-owner' && <PairModal owner onClose={() => setModal(null)} toast={toast} />}
       {modal === 'support' && <SupportModal onClose={() => setModal(null)} />}
       {modal === 'maintenance' && <MaintenanceModal state={state} onClose={() => setModal(null)} onSaved={refresh} toast={toast} />}
-      {note && <div className={'toast' + (note.bad ? ' err' : '')}>{note.msg}</div>}
+      {note && <div className='toast' role='status'>{note.msg}</div>}
       <ConfirmHost />
     </div>
   )
@@ -288,9 +288,9 @@ function Identity ({ hostKey }) {
   const copy = async () => { if (await copyText(hostKey)) { setCopied(true); setTimeout(() => setCopied(false), 1200) } }
   return (
     <div className='identity' title={hostKey}>
-      <span className='subtle'>Host</span>
+      <span className='subtle'>Server key</span>
       <span className='mono'>{short}</span>
-      <button className='iconbtn' style={{ width: 28, height: 28 }} onClick={copy} aria-label='Copy host key'>
+      <button className='iconbtn' style={{ width: 28, height: 28 }} onClick={copy} aria-label='Copy server key'>
         {copied ? <CheckCircle size={15} weight='fill' color='var(--good)' /> : <Copy size={14} />}
       </button>
     </div>
@@ -380,7 +380,7 @@ function AccessPanel ({ state, refresh, toast, online }) {
 
   const mutate = async (path, body, ok) => {
     const r = await api(path, body)
-    if (r.error) return toast('Failed: ' + r.error, true)
+    if (r.error) return notify('Could not save the change', r.error)
     if (ok) toast(ok(r))
     refresh()
   }
@@ -412,13 +412,12 @@ function AccessPanel ({ state, refresh, toast, online }) {
       else failed++
     }
     refresh()
-    toast(failed
-      ? `Deleted ${gone}; ${failed} could not be deleted (a device came back).`
-      : `Deleted ${gone} empty ${gone === 1 ? 'person' : 'people'}.`, !!failed)
+    if (failed) return notify('Could not save the change', `Deleted ${gone}; ${failed} could not be deleted (a device came back).`)
+    toast(`Deleted ${gone} empty ${gone === 1 ? 'person' : 'people'}.`)
   }
   // Rename in place: the person's name becomes an input with save/cancel. A no-op
   // (blank or unchanged) just closes the editor; the host refuses a name that collides
-  // with another person and mutate surfaces that as a toast.
+  // with another person and mutate shows that in a pop-up.
   const startRename = p => setRenaming({ id: p.id, draft: p.name })
   const saveRename = () => {
     const r = renaming; if (!r) return
@@ -603,7 +602,7 @@ function RequestsPanel ({ state, refresh, toast }) {
 
   const act = async (path, id, ok) => {
     const r = await api(path, { id, ...(ok?.status ? { status: ok.status } : {}) })
-    if (r.error) return toast('Failed: ' + r.error, true)
+    if (r.error) return notify('Could not update the request', r.error)
     if (ok?.msg) toast(ok.msg)
     refresh()
   }
@@ -716,7 +715,7 @@ function DeviceRow ({ d, persons, onAssign, onRevoke, onDelete, onExpiry, onCopi
         </div>
         {onAssign && !d.revokedAt &&
           <select className='assign' value={d.personId || ''} onChange={e => onAssign(d, e.target.value)}>
-            <option value=''>— Unassigned —</option>
+            <option value=''>Unassigned</option>
             {(persons || []).map(p => <option key={p.id} value={p.id}>{p.label || p.name}</option>)}
           </select>}
         {/* Guest-pass controls: re-limit (from now) or promote to permanent. A permanent
@@ -803,7 +802,7 @@ function PendingCard ({ d, holders = [], currentPerson = null, onConfirm, onKeep
 // rendered entirely client-side. Same addresses as the phone app.
 const RAILS = {
   ln: { value: DONATE.lightning, caption: 'Scan with any Lightning wallet (pick your own amount), or copy the address.' },
-  onchain: { value: DONATE.onchain, caption: 'On-chain Bitcoin — higher fees, so Lightning is cheaper for small tips.' },
+  onchain: { value: DONATE.onchain, caption: 'On-chain Bitcoin has higher fees, so Lightning is cheaper for small tips.' },
   usd: { value: DONATE.bmcUrl, caption: 'Scan to open Buy Me a Coffee, or open it here to pay by card.' }
 }
 function SupportModal ({ onClose }) {
@@ -822,7 +821,7 @@ function SupportModal ({ onClose }) {
   return (
     <Modal title='Support Development' onClose={onClose}>
       <div className='stack center'>
-        <p className='hint center'>No accounts, no servers, no subscriptions. If PearTune is useful to you, a tip helps keep it free — entirely optional.</p>
+        <p className='hint center'>No accounts, no servers, no subscriptions. If PearTune is useful to you, a tip helps keep it free. It is entirely optional.</p>
         <div className='tabs'>
           <button className={tab === 'ln' ? '' : 'ghost'} onClick={() => setTab('ln')}><Lightning size={15} weight='fill' /> Lightning</button>
           <button className={tab === 'onchain' ? '' : 'ghost'} onClick={() => setTab('onchain')}><CurrencyBtc size={15} weight='bold' /> On-chain</button>

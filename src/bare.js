@@ -4202,7 +4202,7 @@ const methods = {
       return c ? c.requestDelete({ id }) : Promise.reject(new Error('offline'))
     }))
     const ok = settled.some((r) => r.status === 'fulfilled' && r.value?.ok)
-    return { ok }
+    return ok ? { ok } : { ok, error: settled.find((r) => r.status === 'rejected')?.reason?.message }
   },
 
   // One playlist. We return BOTH the raw ordered trackIds and the resolved tracks:

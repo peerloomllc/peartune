@@ -1,12 +1,21 @@
 // The dashboard's data layer: the same JSON endpoints the old string-page talked
 // to, plus a clipboard helper that survives a non-secure origin.
 
+export const NO_ANSWER = 'The server did not answer. Check that PearTune is still running.'
+
 export async function api (path, body) {
-  const res = await fetch(path, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body)
-  })
+  let res
+  try {
+    res = await fetch(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    })
+  } catch (e) {
+    // A change somebody asked for: say why it did not happen. A poll just tries again.
+    if (body === undefined) throw e
+    return { ok: false, error: NO_ANSWER }
+  }
   // A logged-out session answers the API with 401 (host/ui/auth.js). Reload so the
   // server hands back the login page instead of leaving the dashboard spinning.
   if (res.status === 401) { location.reload(); return {} }

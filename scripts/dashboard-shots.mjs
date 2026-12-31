@@ -1,7 +1,7 @@
 // Capture PearTune dashboard screenshots for the operator guide (docs/getting-started.md).
 //
 // Why this exists rather than `firefox --headless --screenshot`: the dashboard is a Preact
-// SPA that renders "Connecting to the host..." until /api/state comes back, and Firefox's
+// SPA that renders "Connecting to the server..." until /api/state comes back, and Firefox's
 // --screenshot fires on the `load` event, so the plain flag captures the placeholder every
 // time. This drives Firefox over WebDriver BiDi instead, so it can wait for real content and
 // click into a tab before shooting.
@@ -148,7 +148,7 @@ try {
     await sleep(1200)
   }
 
-  await waitFor(ctx, '!document.body.innerText.includes("Connecting to the host")', 'host data')
+  await waitFor(ctx, '!document.body.innerText.includes("Connecting to the server")', 'host data')
   await sleep(600) // let art and avatars paint
 
   // Buttons and tabs are plain elements; find one by its visible label rather than a

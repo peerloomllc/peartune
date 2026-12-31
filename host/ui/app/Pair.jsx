@@ -7,7 +7,7 @@ import { useState, useEffect, useRef } from 'react'
 import { CheckCircle, Clock, Copy } from '@phosphor-icons/react'
 import QRCode from 'qrcode'
 import { api, copyText, fmtDur } from './api'
-import { Modal } from './ui'
+import { Modal, notify } from './ui'
 import { FolderPicker } from './Sharing'
 
 export const DAY_MS = 86400000
@@ -102,7 +102,7 @@ export function PairFlow ({ toast, onDone, guestOption = true, owner = false }) 
       const opts = owner ? { owner: true } : guest ? { expiresMs: durMs } : {}
       if (canNarrow && hears === 'folders') opts.paths = paths
       const r = await api('/api/pair/start', opts)
-      if (r.error) { if (toast) toast('Failed: ' + r.error, true); return }
+      if (r.error) return notify('Could not open a pairing window', r.error)
       // margin 4 = the spec's full quiet zone (was 1). A too-thin quiet zone hurts scanning, and it
       // bites hardest in DARK mode: the white QR card is a bright island in a dark page, so the phone
       // camera meters the dark surroundings and blows out the card, washing out the modules. A proper
@@ -110,7 +110,7 @@ export function PairFlow ({ toast, onDone, guestOption = true, owner = false }) 
       const dataUrl = await QRCode.toDataURL(r.link, { width: 256, margin: 4, errorCorrectionLevel: 'M' }).catch(() => null)
       setQr({ link: r.link, dataUrl, guest: r.guest, owner: r.owner, expiresMs: r.expiresMs })
     } catch (e) {
-      if (toast) toast('Failed: ' + (e?.message || 'network error'), true)
+      notify('Could not open a pairing window', e?.message)
     } finally {
       setBusy(false)
     }
@@ -177,9 +177,9 @@ export function PairFlow ({ toast, onDone, guestOption = true, owner = false }) 
         {qr.dataUrl && <img className='qr' src={qr.dataUrl} alt='Pairing QR code' />}
         <div className='qrcap'>
           {qr.owner
-            ? 'Owner pairing — this phone gains library management. Valid for 5 minutes.'
+            ? 'Owner code. This phone can then manage the library. Valid for 5 minutes.'
             : qr.guest
-              ? `Guest pass — access expires ${fmtDur(qr.expiresMs)} after this device pairs.`
+              ? `Guest pass. Access ends ${fmtDur(qr.expiresMs)} after this device pairs.`
               : 'Valid for 5 minutes. Closes as soon as one device pairs.'}
         </div>
       </div>

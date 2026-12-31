@@ -21,9 +21,10 @@ import {
   GridFour, ListPlus, Queue as QueueIcon, Trash, Plus, Playlist as PlaylistIcon,
   PencilSimple, DotsSixVertical, DownloadSimple, CheckCircle, CircleNotch,
   Palette, SpeakerHigh, Key, ChartLineUp, ArrowUp, ArrowDown, Faders, Moon, Camera, QrCode, ListNumbers, BookmarkSimple,
-  WarningCircle, LockKey, ShieldCheck, DeviceMobile, MusicNotesPlus, XCircle, CheckSquare, Square, Quotes
+  WarningCircle, LockKey, ShieldCheck, DeviceMobile, MusicNotesPlus, XCircle, CheckSquare, Square, Quotes, DotsThree
 } from '@phosphor-icons/react'
 import { call, on, haptic } from './bridge'
+import { Sheet, Popup, closeTop } from './Popup'
 import { HomeToPhone, MineIcon, FriendIcon, DemoIcon, ScanCode } from './SetupPictures'
 import { friendlyError, redact, reportUrl, reportMailto } from './errors.mjs'
 import { loadThemePref, applyThemePref, onSystemThemeChange } from './theme'
@@ -58,6 +59,8 @@ const copyText = (text) => call('shell:clipboard', { text }).catch(() => {})
 // A device public key, abbreviated for a row. Same shape the dashboard uses, so the two surfaces
 // print the same thing and can be compared at a glance.
 const shortKey = (k) => { const s = String(k || ''); return s.length > 14 ? s.slice(0, 6) + '…' + s.slice(-4) : s }
+
+const OLD_SERVER = "This library's server needs an update first."
 
 // Grid density. One control, not two: "grid or list" and "how many per row" are the
 // same axis, and splitting them would give four states to explain for one decision.
@@ -113,6 +116,7 @@ export default function App () {
   const [now, setNow] = useState(null)
   const [status, setStatus] = useState(null)
   const [error, setError] = useState(null)
+  const [problem, setProblem] = useState(null) // { title, error }: a failure on top of the page, until it is closed
   const [scanning, setScanning] = useState(false)
   // Names live HERE, not inside Welcome, so a failed scan/pair that unmounts the
   // form does not wipe what you typed. `pairing` is the in-flight state between
@@ -448,12 +452,12 @@ export default function App () {
         setSleep(d.active ? d : null)
         if (d.fired) toast('Sleep timer - playback paused.')
       }),
-      on('play:error', (d) => setError(d.error)),
+      on('play:error', (d) => fail(d.takeover ? 'Could not take over the music' : 'Could not play this', d.error)),
       // The buffer ran dry while we were disconnected and could not get back in - a
       // revoke, or a network hole. play:stopped clears the player; this just says why,
       // once, without claiming "revoked" (from here it is indistinguishable from a
       // tunnel - see the host:disconnected note below).
-      on('play:lost', () => toast('Lost the connection to your library.', true)),
+      on('play:lost', () => setProblem(p => p || { title: 'The music stopped', error: 'The connection to your library was lost. Your queue is still there.' })),
       // Album downloads (phase 5C): live progress, then settle the pinned set + Downloads.
       on('pin:progress', (d) => setPinning(p => ({ ...p, [d.albumId]: { done: d.done, total: d.total } }))),
       on('pin:done', (d) => {
@@ -464,7 +468,7 @@ export default function App () {
       }),
       on('pin:error', (d) => {
         setPinning(p => { const n = { ...p }; delete n[d.albumId]; return n })
-        haptic('warn'); toast(d.err || 'Download failed', true)
+        fail('Could not download the album', d.err)
         loadDownloads(true)
       }),
       // The link died. Usually this is just Android suspending us in the
@@ -514,7 +518,7 @@ export default function App () {
       // the truth. The worklet has already hung up and stopped redialing.
       on('access:revoked', (d) => {
         setRevoked({ libraryId: d.libraryId, libraryName: d.libraryName, reason: d.reason })
-        toast(`Your access to ${d.libraryName || 'a library'} was removed by its owner.`, true)
+        fail('You no longer have access', `The owner of ${d.libraryName || 'this library'} removed this phone.`)
       }),
       // A device reassigned or confirmed on the dashboard mid-connection: the host already
       // swapped this connection's grant, so favorites/resume/playlists may now belong to a
@@ -1063,6 +1067,12 @@ export default function App () {
     noteTimer.current = setTimeout(() => setNote(null), bad ? 3200 : 2400)
   }
 
+  // A failure stays on screen until it is closed (../DESIGN-RULES.md, rule 9).
+  function fail (title, error) {
+    haptic('warn')
+    setProblem({ title, error })
+  }
+
   // --- theme -----------------------------------------------------------------
   //
   // The preference is already painted: the shell read it out of the worklet and
@@ -1114,12 +1124,12 @@ export default function App () {
   // app, as it should at the root. A ref, because the 'back' listener registers
   // once and must still see the latest state.
   // The notes wait for anything else that is open.
-  const showNotes = !!(notes && state.host && !(scanning || donate || ownerTour || reqComposer || ownerPair || confirming || menu || viewing || display || addingTo || naming || relayAsk || addingLibrary))
+  const showNotes = !!(notes && state.host && !(scanning || donate || ownerTour || reqComposer || ownerPair || confirming || menu || viewing || display || addingTo || naming || relayAsk || problem || addingLibrary))
   const navRef = useRef({})
-  navRef.current = { showNotes, scanning, donate, nudge, ownerTour, reqComposer, ownerPair, confirming, menu, viewing, display, addingTo, naming, relayAsk, speakerOpen, speedOpen, bookmarksOpen, chaptersOpen, lyricsOpen, sleepOpen, expanded, stack, tab, host: state.host, obPhase, obOwner, addingLibrary }
+  navRef.current = { scanning, viewing, expanded, stack, tab, host: state.host, obPhase, obOwner, addingLibrary }
 
   const canBack = !!(
-    showNotes || scanning || donate || nudge || ownerTour || reqComposer || ownerPair || confirming || menu || viewing ||
+    showNotes || scanning || donate || nudge || ownerTour || reqComposer || ownerPair || confirming || menu || viewing || problem ||
     display || addingTo || naming || relayAsk || speakerOpen || speedOpen || bookmarksOpen || chaptersOpen || lyricsOpen || sleepOpen ||
     expanded ||
     stack.length || tab !== 'library' ||
@@ -1140,32 +1150,7 @@ export default function App () {
   useEffect(() => on('back', () => {
     const n = navRef.current
     if (n.viewing) return setViewing(null)
-    if (n.relayAsk) {
-      const { libraryId } = n.relayAsk
-      setRelayAsk(null)
-      call('setRelayAudio', { libraryId, value: 'ask', remember: false }).catch(() => {})
-      return
-    }
-    if (n.confirming) return setConfirming(null)
-    if (n.naming) return setNaming(false)
-    if (n.addingTo) return setAddingTo(null)
-    if (n.display) return setDisplay(false)
-    if (n.speakerOpen) return setSpeakerOpen(false)
-    if (n.speedOpen) return setSpeedOpen(false)
-    if (n.bookmarksOpen) return setBookmarksOpen(false)
-    if (n.chaptersOpen) return setChaptersOpen(false)
-    if (n.lyricsOpen) return setLyricsOpen(false)
-    if (n.sleepOpen) return setSleepOpen(false)
-    if (n.menu) return setMenu(null)
-    if (n.donate) return setDonate(false)
-    if (n.showNotes) return setNotes(null)
-    // Backing out of the nudge is a "maybe later" - it counts as answered, or it
-    // would greet you again next launch. Same as tapping Maybe later.
-    if (n.nudge) { call('setSettings', { donationNudgeShown: true }).catch(() => {}); return setNudge(false) }
-    // Backing out of the owner tour counts as "got it" - one-shot, don't re-greet.
-    if (n.ownerTour) return finishOwnerTour(false)
-    if (n.reqComposer) return setReqComposer(null)
-    if (n.ownerPair) return stopOwnerPair()
+    if (closeTop()) return
     if (n.scanning) return setScanning(false)
     if (n.expanded) return setExpanded(false)
     // Adding a library over the running app: one card, and behind it the app. Cancel back
@@ -1694,7 +1679,7 @@ export default function App () {
   function playHere () {
     haptic('medium')
     setHandoff(null) // optimistic - play:started confirms
-    call('playHere').catch(() => toast('Could not take over the session.', true))
+    call('playHere').catch(e => fail('Could not take over the music', e.message))
   }
 
   async function loadFavs () {
@@ -1735,7 +1720,7 @@ export default function App () {
         if (on) set.delete(id); else set.add(id)
         return { ...prev, [kind]: set }
       })
-      toast(favSupported ? 'Could not update favorite' : 'Favorites need a server update', true)
+      fail('Could not save the favorite', favSupported ? e.message : OLD_SERVER)
     }
   }
 
@@ -1831,7 +1816,7 @@ export default function App () {
       await loadPlaylists(true)
       return pl
     } catch (e) {
-      haptic('warn'); toast(e.message, true)
+      fail('Could not create the playlist', e.message)
       return null
     }
   }
@@ -1840,14 +1825,14 @@ export default function App () {
     try {
       await call('renamePlaylist', { id, name })
       await loadPlaylists(true)
-    } catch (e) { haptic('warn'); toast(e.message, true) }
+    } catch (e) { fail('Could not rename the playlist', e.message) }
   }
 
   async function removePlaylist (id) {
     try {
       await call('deletePlaylist', { id })
       setPlaylists(ps => (ps || []).filter(p => p.id !== id))
-    } catch (e) { haptic('warn'); toast(e.message, true) }
+    } catch (e) { fail('Could not delete the playlist', e.message) }
   }
 
   // --- downloads / pinned albums (milestone 3, phase 5C) ----------------------
@@ -1937,9 +1922,9 @@ export default function App () {
     await loadOwnerDevices(libId)
   }
   async function revokeOwnerDevice (deviceKey) {
-    const r = await call('ownerRevoke', { libraryId: manageLibRef.current, deviceKey }).catch(() => null)
-    haptic(r?.ok ? 'warn' : 'light')
-    if (!r?.ok) toast('Could not revoke that device', true)
+    const r = await call('ownerRevoke', { libraryId: manageLibRef.current, deviceKey }).catch(e => ({ error: e.message }))
+    if (r?.ok) haptic('warn')
+    else fail('Could not revoke the device', r?.supported === false ? OLD_SERVER : r?.error)
     loadOwnerDevices()
   }
   // Resolve a request from the owner phone (P2b). Optimistic: reflect it now, reload to confirm.
@@ -1952,8 +1937,8 @@ export default function App () {
     // race self-corrects.
     setOwnerReqs(list => (list || []).map(r => r.id === row.id ? { ...r, status } : r))
     setOwnerPending(n => Math.max(0, n - 1))
-    const r = await call('ownerResolveRequest', { id: row.id, libraryId: row.libraryId, refs: row.refs, status }).catch(() => null)
-    if (!r?.ok) toast('Could not update that request', true)
+    const r = await call('ownerResolveRequest', { id: row.id, libraryId: row.libraryId, refs: row.refs, status }).catch(e => ({ error: e.message }))
+    if (!r?.ok) fail('Could not update the request', r?.error)
     // A library that was offline keeps its copy pending. Say so rather than letting the row
     // quietly reappear on the next read looking like the tap did not take.
     else if (r.partial) toast(`Cleared on ${r.resolved} of ${r.total} libraries`)
@@ -1963,8 +1948,8 @@ export default function App () {
   // returned link is shared/copied; a device pairs through it. Stop closes the window.
   async function openOwnerPair () {
     haptic('light')
-    const r = await call('ownerPairStart', { libraryId: manageLibRef.current }).catch(() => null)
-    if (!r?.ok || !r.link) return toast('Could not open a pairing window', true)
+    const r = await call('ownerPairStart', { libraryId: manageLibRef.current }).catch(e => ({ error: e.message }))
+    if (!r?.ok || !r.link) return fail('Could not open a pairing window', r?.error)
     setOwnerPair({ link: r.link })
   }
   async function stopOwnerPair () {
@@ -1977,8 +1962,8 @@ export default function App () {
   async function removeRequest (row) {
     haptic('light')
     setMyRequests(list => (list || []).filter(r => r !== row))
-    const r = await call('requestDelete', { refs: row.refs }).catch(() => null)
-    if (!r?.ok) { toast('Could not remove that request', true); loadRequests(true) }
+    const r = await call('requestDelete', { refs: row.refs }).catch(e => ({ error: e.message }))
+    if (!r?.ok) { fail('Could not remove the request', r?.error); loadRequests(true) }
   }
   // Pin (download) an album. Progress arrives via pin:progress events; this just kicks it
   // off and reflects the optimistic "downloading" state.
@@ -1989,7 +1974,7 @@ export default function App () {
       await call('pinAlbum', { albumId })
     } catch (e) {
       setPinning(p => { const n = { ...p }; delete n[albumId]; return n })
-      haptic('warn'); toast(e.message, true)
+      fail('Could not download the album', e.message)
     }
   }
   // Download every album behind an artist or a genre (Tim, 2026-08-11: "the Download option
@@ -2016,10 +2001,10 @@ export default function App () {
             await call('pinAlbum', { albumId })
           } catch (e) {
             // STOP, do not plough on. The usual causes - cellular, a dead link, a full disk -
-            // apply to every album behind this one, so continuing would mean one toast per
+            // apply to every album behind this one, so continuing would mean one pop-up per
             // album. What completed stays downloaded; the button will say "partly" and the
             // next tap picks up the rest.
-            haptic('warn'); toast(e.message, true)
+            fail('Could not download the album', e.message)
             break
           }
           setGroupDl(g => (g && g.key === key ? { ...g, done: ++done } : g))
@@ -2037,7 +2022,7 @@ export default function App () {
       ...removePrompt({ name, count: here.length }),
       onYes: async () => {
         for (const albumId of here) {
-          try { await call('unpinAlbum', { albumId }) } catch (e) { haptic('warn'); toast(e.message, true); break }
+          try { await call('unpinAlbum', { albumId }) } catch (e) { fail('Could not remove the download', e.message); break }
         }
         loadPinned(); loadDownloads(true)
       }
@@ -2055,7 +2040,7 @@ export default function App () {
           await call('unpinAlbum', { albumId })
           setPinned(s => { const n = new Set(s); n.delete(albumId); return n })
           setDownloads(d => (d ? d.filter(x => x.id !== albumId) : d))
-        } catch (e) { haptic('warn'); toast(e.message, true) }
+        } catch (e) { fail('Could not remove the download', e.message) }
       }
     })
   }
@@ -2090,7 +2075,7 @@ export default function App () {
       // A playlist holds each track once, so some (or all) may already be there.
       const added = res?.added ?? trackIds.length
       toast(added ? `Added ${added} to ${name}` : `Already in ${name}`)
-    } catch (e) { haptic('warn'); toast(e.message, true) }
+    } catch (e) { fail('Could not add to the playlist', e.message) }
   }
 
   // Density is a per-device preference, so it lives where the theme does: the
@@ -2152,7 +2137,7 @@ export default function App () {
       setResults(res)
     } catch (e) {
       if (seq !== searchSeq.current) return
-      toast(e.message, true)
+      setResults({ error: e.message })
     }
   }
 
@@ -2186,7 +2171,7 @@ export default function App () {
       setError(null)
       setExpanded(false)
     } catch (e) {
-      setError(e.message)
+      fail('Could not save the change', e.message)
     }
   }
 
@@ -2232,7 +2217,7 @@ export default function App () {
       // already on gets its own line (and the owner tour fires off the identity re-read below);
       // an owner code that did NOT take must say so rather than leaving you silently a normal device.
       if (host.promoted) toast(`You’re now an owner of ${host.libraryName || 'this library'}`)
-      else if (host.ownerFailed) toast('Could not make this device an owner - the owner window may have closed. Open a new one on the dashboard and scan again.', true)
+      else if (host.ownerFailed) fail('This phone is not an owner yet', 'The code may have run out. Open a new owner code on the dashboard and scan it.')
       else toast(`${cameFromAdd ? 'Added' : 'Paired with'} ${host.libraryName || 'library'}`)
       // pair() now sends the claim, so the host may ALREADY have confirmed us (a brand-new name
       // auto-creates its person). Re-read the identity or Settings would sit on "Waiting for your
@@ -2337,8 +2322,7 @@ export default function App () {
       setTab('library')
       toast('Demo music removed')
     } catch (e) {
-      setError(e.message)
-      haptic('warn')
+      fail('Could not save the change', e.message)
     }
   }
 
@@ -2405,7 +2389,7 @@ export default function App () {
         // replace - so re-point it or the header keeps the pre-alias name until the next switch.
         host: s.host ? { ...s.host, ...(r.hosts.find(h => h.hostKey === s.host.hostKey) || {}) } : s.host
       }))
-    } catch (e) { setError(e.message) }
+    } catch (e) { fail('Could not save the change', e.message) }
   }
 
   // Flip one library's relay-audio consent from Settings (proposal 2026-07-29). Always
@@ -2416,7 +2400,7 @@ export default function App () {
     try {
       const r = await call('setRelayAudio', { libraryId, value, remember: true })
       if (r?.hosts) setState(s => ({ ...s, hosts: r.hosts }))
-    } catch (e) { setError(e.message) }
+    } catch (e) { fail('Could not save the change', e.message) }
   }
 
   function removeLibrary (host) {
@@ -2440,7 +2424,7 @@ export default function App () {
             setState(s => ({ ...s, host: null, connected: false }))
             setAlbums([]); setArtists(null); setAlbumsLoaded(false); setStack([]); setTab('library'); setResults(null); setQuery('')
           }
-        } catch (e) { setError(e.message) }
+        } catch (e) { fail('Could not save the change', e.message) }
       }
     })
   }
@@ -2522,8 +2506,7 @@ export default function App () {
       call('shuffle', { on: false })
       call('play', { queue: toQueue(items), index: 0, mix: { libraryId } })
     } catch (e) {
-      haptic('warn')
-      toast(e.message, true)
+      fail('Could not play this', e.message)
     } finally {
       setMixing(false)
     }
@@ -2616,7 +2599,7 @@ export default function App () {
     if (!castingToRef.current || !trackId) return
     const r = await call('speakerPlay', { entityId: castingToRef.current, trackId })
     if (!r?.ok) {
-      setError(r?.error || 'could not play on that speaker')
+      fail('Could not play on the speaker', r?.error)
       await castHere()
     }
   }
@@ -2692,7 +2675,7 @@ export default function App () {
         const res = await call('queueClearKeepCurrent')
         setQueue(res)
         setStatus(s => (s ? { ...s, queueLength: res.items.length } : s))
-      } catch (e) { setError(e.message); loadQueue() }
+      } catch (e) { fail('Could not change the queue', e.message); loadQueue() }
     } else {
       call('stop')
       setQueue({ items: [], index: 0 })
@@ -2722,7 +2705,7 @@ export default function App () {
       const at = curId != null ? list.findIndex(t => t.id === curId) : qs.index
       return { items: list, index: at < 0 ? qs.index : at }
     })
-    try { setQueue(await call('queueMove', { from, to })) } catch (e) { setError(e.message); loadQueue() }
+    try { setQueue(await call('queueMove', { from, to })) } catch (e) { fail('Could not change the queue', e.message); loadQueue() }
   }
 
   // Remove one track. The shell returns the new {items,index}; if that empties the queue
@@ -2735,7 +2718,7 @@ export default function App () {
       // Keep the navbar badge honest now, not on the next status tick (which may be a
       // while off when paused) - same reason the play:queued handler does it.
       setStatus(s => (s ? { ...s, queueLength: res.items.length } : s))
-    } catch (e) { setError(e.message); loadQueue() }
+    } catch (e) { fail('Could not change the queue', e.message); loadQueue() }
   }
 
   // Fetch the words once per track, and only once the player is EXPANDED - the panel
@@ -2806,8 +2789,7 @@ export default function App () {
           ? downloadGroup({ key: `${item.type}:${item.id}`, name, albumIds })
           : removeGroup({ name, albumIds })
       } catch (e) {
-        haptic('warn')
-        return toast(e.message, true)
+        return fail(action === 'download' ? 'Could not download the album' : 'Could not remove the download', e.message)
       }
     }
     try {
@@ -2825,8 +2807,7 @@ export default function App () {
       if (item.kind === 'book' && action === 'play') return playBookFromPage(item, list)
       return playAll(list, { shuffled: action === 'shuffle' })
     } catch (e) {
-      haptic('warn')
-      toast(e.message, true)
+      fail(action === 'next' || action === 'queue' ? 'Could not change the queue' : 'Could not play this', e.message)
     }
   }
 
@@ -2840,7 +2821,7 @@ export default function App () {
       const list = await tracksFor(item)
       if (!list.length) { haptic('warn'); return toast(`Nothing to add from ${item.name || 'that'}`, true) }
       await addTracksToPlaylist(pl.id, pl.name, list)
-    } catch (e) { haptic('warn'); toast(e.message, true) }
+    } catch (e) { fail('Could not add to the playlist', e.message) }
   }
 
   if (state.loading) return <div className='center'><p className='muted'>Starting…</p></div>
@@ -3087,7 +3068,6 @@ export default function App () {
         merged={merged} filter={filter} onFilter={pickFilter} onAddLibrary={openAddLibrary}
         cursor={cursor} bookCursor={bookCursor} bookCount={bookCount} bookResumes={bookResumes} onResumeBook={resumeBook} density={density}
         browse={browse} query={query} results={results} now={now} error={error}
-        onDismissError={() => setError(null)}
         albumsLoaded={albumsLoaded} reconnecting={reconnecting} firstConnect={firstConnect} updating={busy}
         revoked={revoked && revoked.libraryId === state.host?.libraryId ? revoked : null}
         favs={favs} onFav={favSupported ? onFav : null}
@@ -3165,7 +3145,7 @@ export default function App () {
         <NavBar active={tab} onTab={goTab} queued={status?.queueLength ?? 0} youBadge={ownerPending} />
       </div>
 
-      {note && <div className={'toast' + (note.bad ? ' bad' : '')}>{note.msg}</div>}
+      {note && <div className={'toast' + (note.bad ? ' bad' : '')} role='status'>{note.msg}</div>}
       {display && (
         <DisplaySheet
           browse={browse} density={density} onDensity={setDensityValue}
@@ -3269,7 +3249,7 @@ export default function App () {
       {donate && <DonationSheet onClose={() => setDonate(false)} />}
       {ownerPair && <OwnerPairSheet link={ownerPair.link} toast={toast} onClose={stopOwnerPair} />}
       {reqComposer && (
-        <RequestComposer prefill={reqComposer.name} toast={toast}
+        <RequestComposer prefill={reqComposer.name} toast={toast} fail={fail}
           onUnsupported={() => { setReqSupported(false); setReqComposer(null) }}
           onSent={() => loadRequests(true)}
           onClose={() => setReqComposer(null)} />
@@ -3326,6 +3306,7 @@ export default function App () {
           }}
         />
       )}
+      {problem && <Failure {...problem} onClose={() => setProblem(null)} />}
     </>
   )
 }
@@ -3384,6 +3365,19 @@ function Back ({ onClick }) {
 // kill it if the finger moves or lifts early. The `fired` ref is the important
 // part - without it the press ALSO opens the album on the way out, and you get a
 // menu on top of a screen you did not ask for.
+function MoreButton ({ name, onClick }) {
+  return (
+    <button
+      className='morebtn' aria-label={`More for ${name}`}
+      // Not a press on the row it may sit in (usePress).
+      onTouchStart={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); haptic('light'); onClick() }}
+    >
+      <DotsThree size={24} weight='bold' />
+    </button>
+  )
+}
+
 function usePress (onPress, onLongPress) {
   const timer = useRef(null)
   const fired = useRef(false)
@@ -3438,8 +3432,8 @@ function QueueScreen ({ items, index, skin, onJump, onMove, onRemove, onClear })
           <QueueIcon size={40} weight='thin' />
           <h2>Nothing queued</h2>
           <p className='muted sm'>
-            Play an album, or long-press one and choose Add to queue. What is coming
-            up next will appear here.
+            Play an album, or press the three dots on its page and choose Add to
+            queue. What comes next appears here.
           </p>
         </div>
       </div>
@@ -3573,48 +3567,46 @@ function ActionSheet ({ item, onClose, onAction, canPlaylist, canPlayNext, canDo
   // silently pulling the album it happens to sit on, which is not what the word says.
   const showDownload = canDownload && item.type !== 'track'
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>{item.name}</h1>
-        <div className='acts'>
-          <button className='primary wide' onClick={() => onAction('play')}>
-            <Play size={17} weight='fill' /> Play
+    <Sheet label={item.name} onClose={onClose}>
+      <h1>{item.name}</h1>
+      <div className='acts'>
+        <button className='primary wide' onClick={() => onAction('play')}>
+          <Play size={17} weight='fill' /> Play
+        </button>
+        {/* One track cannot be shuffled. Offering it would be a button that
+            visibly does nothing. Nor can a book: its parts only make sense in order. */}
+        {item.type !== 'track' && item.kind !== 'book' && (
+          <button className='wide' onClick={() => onAction('shuffle')}>
+            <Shuffle size={17} weight='bold' /> Shuffle
           </button>
-          {/* One track cannot be shuffled. Offering it would be a button that
-              visibly does nothing. Nor can a book: its parts only make sense in order. */}
-          {item.type !== 'track' && item.kind !== 'book' && (
-            <button className='wide' onClick={() => onAction('shuffle')}>
-              <Shuffle size={17} weight='bold' /> Shuffle
-            </button>
-          )}
-          {canPlayNext && (
-            <button className='wide' onClick={() => onAction('next')}>
-              <QueueIcon size={17} weight='bold' /> Play next
-            </button>
-          )}
-          <button className='wide' onClick={() => onAction('queue')}>
-            <ListPlus size={17} weight='bold' /> Add to queue
+        )}
+        {canPlayNext && (
+          <button className='wide' onClick={() => onAction('next')}>
+            <QueueIcon size={17} weight='bold' /> Play next
           </button>
-          {canPlaylist && (
-            <button className='wide' onClick={() => onAction('playlist')}>
-              <PlaylistIcon size={17} weight='bold' /> Add to playlist
+        )}
+        <button className='wide' onClick={() => onAction('queue')}>
+          <ListPlus size={17} weight='bold' /> Add to queue
+        </button>
+        {canPlaylist && (
+          <button className='wide' onClick={() => onAction('playlist')}>
+            <PlaylistIcon size={17} weight='bold' /> Add to playlist
+          </button>
+        )}
+        {showDownload && (downloaded
+          ? (
+            <button className='wide' onClick={() => onAction('undownload')}>
+              <CheckCircle size={17} weight='fill' /> Remove download
             </button>
-          )}
-          {showDownload && (downloaded
-            ? (
-              <button className='wide' onClick={() => onAction('undownload')}>
-                <CheckCircle size={17} weight='fill' /> Remove download
-              </button>
-              )
-            : (
-              <button className='wide' onClick={() => onAction('download')}>
-                <DownloadSimple size={17} weight='bold' /> Download
-              </button>
-              ))}
-          <button className='wide' onClick={onClose}>Cancel</button>
-        </div>
+            )
+          : (
+            <button className='wide' onClick={() => onAction('download')}>
+              <DownloadSimple size={17} weight='bold' /> Download
+            </button>
+            ))}
+        <button className='wide' onClick={onClose}>Cancel</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -3627,39 +3619,37 @@ function PlaylistPicker ({ item, playlists, onClose, onPick, onCreate }) {
   const list = playlists || []
   const submit = (e) => { e.preventDefault(); const n = name.trim(); if (n) onCreate(n) }
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>Add to playlist</h1>
-        <p className='muted sm'>{item.name}</p>
-        {creating
-          ? (
-            <form className='plrename' onSubmit={submit}>
-              <input
-                className='search' autoFocus value={name}
-                onChange={e => setName(e.target.value)} placeholder='Playlist name'
-              />
-              <div className='btnrow'>
-                <button type='button' onClick={() => setCreating(false)}>Cancel</button>
-                <button type='submit' className='primary' disabled={!name.trim()}>Create &amp; add</button>
-              </div>
-            </form>
-            )
-          : (
-            <div className='acts'>
-              <button className='wide newpl' onClick={() => setCreating(true)}>
-                <Plus size={17} weight='bold' /> New playlist
-              </button>
-              {list.map(pl => (
-                <button key={pl.id} className='wide plpick' onClick={() => onPick(pl)}>
-                  <span>{pl.name}</span>
-                  <span className='muted sm'>{pl.count} track{pl.count === 1 ? '' : 's'}</span>
-                </button>
-              ))}
-              <button className='wide' onClick={onClose}>Cancel</button>
+    <Sheet label='Add to playlist' onClose={onClose}>
+      <h1>Add to playlist</h1>
+      <p className='muted sm'>{item.name}</p>
+      {creating
+        ? (
+          <form className='plrename' onSubmit={submit}>
+            <input
+              className='search' autoFocus value={name}
+              onChange={e => setName(e.target.value)} placeholder='Playlist name'
+            />
+            <div className='btnrow'>
+              <button type='button' onClick={() => setCreating(false)}>Cancel</button>
+              <button type='submit' className='primary' disabled={!name.trim()}>Create &amp; add</button>
             </div>
-            )}
-      </div>
-    </div>
+          </form>
+          )
+        : (
+          <div className='acts'>
+            <button className='wide newpl' onClick={() => setCreating(true)}>
+              <Plus size={17} weight='bold' /> New playlist
+            </button>
+            {list.map(pl => (
+              <button key={pl.id} className='wide plpick' onClick={() => onPick(pl)}>
+                <span>{pl.name}</span>
+                <span className='muted sm'>{pl.count} track{pl.count === 1 ? '' : 's'}</span>
+              </button>
+            ))}
+            <button className='wide' onClick={onClose}>Cancel</button>
+          </div>
+          )}
+    </Sheet>
   )
 }
 
@@ -3676,24 +3666,14 @@ function ArtViewer ({ url, title, onClose }) {
   )
 }
 
-// A themed sheet instead of window.confirm(), whose Android dialog is titled
+// A themed card instead of window.confirm(), whose Android dialog is titled
 // "JavaScript" - not what you want on the screen where someone gives up access to
 // their library.
 function Confirm ({ title, body, yes = 'Confirm', danger, onConfirm, onClose }) {
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>{title}</h1>
-        {body && <p className='muted sm'>{body}</p>}
-        <div className='btnrow'>
-          <button onClick={onClose}>Cancel</button>
-          <button
-            className={danger ? 'danger' : 'primary'}
-            onClick={() => { haptic(danger ? 'warn' : 'light'); onConfirm() }}
-          >{yes}</button>
-        </div>
-      </div>
-    </div>
+    <Popup title={title} confirm={yes} danger={danger} onConfirm={() => { haptic(danger ? 'warn' : 'light'); onConfirm() }} onClose={onClose}>
+      {body && <p>{body}</p>}
+    </Popup>
   )
 }
 
@@ -3713,53 +3693,49 @@ function RelayConsentSheet ({ libraryName, onDecide, onClose }) {
   const flip = () => { haptic('light'); setRemember(r => !r) }
   const name = libraryName || 'this library'
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>Stream {name} through the relay?</h1>
-        <p className='muted sm'>
-          This network won’t let your phone reach {name} directly, so the music can only
-          get here through a relay PeerLoom runs. It passes the audio along encrypted, so
-          we can’t hear what you play, and it keeps no copy.
-        </p>
-        {/* Expectation-setting, not a funding appeal (Tim, 2026-07-29). One line here so a
-            future slowdown is not a mystery and so "direct is better" is the obvious
-            reading; the full story - what it costs, what happens if capacity or funding
-            runs short - lives on /relay/, which the privacy page links. */}
-        <p className='muted sm'>
-          It’s shared and PeerLoom pays for it, so it can be slower when lots of people
-          are using it, and it isn’t guaranteed.
-        </p>
-        <p className='muted sm'>
-          Choose no and downloaded albums still play. You can change this any time in
-          Settings under this library.
-        </p>
-        {/* Label LEFT, checkbox RIGHT, on ONE line - the same shape as every other
-            toggle row in Settings, so it reads as a setting rather than a form field.
-            .row is space-between, so order alone does the placement; nowrap is what
-            stops "Remember for this library" wrapping under the box in the narrow sheet. */}
-        <label className='row' style={{ cursor: 'pointer', flexWrap: 'nowrap' }} onClick={flip}>
-          <span className='label' id='relay-remember' style={{ whiteSpace: 'nowrap' }}>Remember for this library</span>
-          {/* A Phosphor icon, not the browser's native checkbox - that renders as a
-              platform-blue box with a generic tick and looks nothing like the rest of
-              the app. role/aria-checked keep it a real checkbox for accessibility. */}
-          <span
-            role='checkbox' aria-checked={remember} aria-labelledby='relay-remember' tabIndex={0}
-            onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip() } }}
-            style={{ flex: '0 0 auto', display: 'flex', color: remember ? 'var(--color-primary)' : 'var(--color-text-muted)' }}
-          >
-            {remember
-              ? <CheckSquare size={26} weight='fill' />
-              : <Square size={26} weight='regular' />}
-          </span>
-        </label>
-        <div className='btnrow'>
-          <button onClick={() => { haptic('light'); onDecide('deny', remember) }}>Not now</button>
-          <button className='primary' onClick={() => { haptic('light'); onDecide('allow', remember) }}>
-            Stream via relay
-          </button>
-        </div>
-      </div>
-    </div>
+    <Popup
+      title={`Stream ${name} through the relay?`}
+      cancel='Not now' onCancel={() => { haptic('light'); onDecide('deny', remember) }}
+      confirm='Stream via relay' onConfirm={() => { haptic('light'); onDecide('allow', remember) }}
+      onClose={onClose}
+    >
+      <p>
+        This network won’t let your phone reach {name} directly, so the music can only
+        get here through a relay PeerLoom runs. It passes the audio along encrypted, so
+        we can’t hear what you play, and it keeps no copy.
+      </p>
+      {/* Expectation-setting, not a funding appeal (Tim, 2026-07-29). One line here so a
+          future slowdown is not a mystery and so "direct is better" is the obvious
+          reading; the full story - what it costs, what happens if capacity or funding
+          runs short - lives on /relay/, which the privacy page links. */}
+      <p>
+        It’s shared and PeerLoom pays for it, so it can be slower when lots of people
+        are using it, and it isn’t guaranteed.
+      </p>
+      <p>
+        Choose no and downloaded albums still play. You can change this any time in
+        Settings under this library.
+      </p>
+      {/* Label LEFT, checkbox RIGHT, on ONE line - the same shape as every other
+          toggle row in Settings, so it reads as a setting rather than a form field.
+          .row is space-between, so order alone does the placement; nowrap is what
+          stops "Remember for this library" wrapping under the box in the narrow card. */}
+      <label className='row' style={{ cursor: 'pointer', flexWrap: 'nowrap' }} onClick={flip}>
+        <span className='label' id='relay-remember' style={{ whiteSpace: 'nowrap' }}>Remember for this library</span>
+        {/* A Phosphor icon, not the browser's native checkbox - that renders as a
+            platform-blue box with a generic tick and looks nothing like the rest of
+            the app. role/aria-checked keep it a real checkbox for accessibility. */}
+        <span
+          role='checkbox' aria-checked={remember} aria-labelledby='relay-remember' tabIndex={0}
+          onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip() } }}
+          style={{ flex: '0 0 auto', display: 'flex', color: remember ? 'var(--color-primary)' : 'var(--color-text-muted)' }}
+        >
+          {remember
+            ? <CheckSquare size={26} weight='fill' />
+            : <Square size={26} weight='regular' />}
+        </span>
+      </label>
+    </Popup>
   )
 }
 
@@ -3769,21 +3745,19 @@ function NamePrompt ({ title, placeholder, submitLabel = 'Save', onSubmit, onClo
   const [value, setValue] = useState('')
   const submit = (e) => { e.preventDefault(); const v = value.trim(); if (v) { haptic('light'); onSubmit(v) } }
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>{title}</h1>
-        <form onSubmit={submit}>
-          <input
-            className='search' autoFocus value={value}
-            onChange={e => setValue(e.target.value)} placeholder={placeholder}
-          />
-          <div className='btnrow'>
-            <button type='button' onClick={onClose}>Cancel</button>
-            <button type='submit' className='primary' disabled={!value.trim()}>{submitLabel}</button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Sheet label={title} onClose={onClose}>
+      <h1>{title}</h1>
+      <form onSubmit={submit}>
+        <input
+          className='search' autoFocus value={value}
+          onChange={e => setValue(e.target.value)} placeholder={placeholder}
+        />
+        <div className='btnrow'>
+          <button type='button' onClick={onClose}>Cancel</button>
+          <button type='submit' className='primary' disabled={!value.trim()}>{submitLabel}</button>
+        </div>
+      </form>
+    </Sheet>
   )
 }
 
@@ -3818,43 +3792,41 @@ function DisplaySheet ({ browse, density, onDensity, sorts, sort, onSort, onClos
     ...keys.map(k => ({ value: k, label: SORT_LABEL[k] || k }))
   ]
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>Display</h1>
-        {hasLayout && (
-          <div className='dispsec'>
-            <div className='displabel'>Layout</div>
-            <OptionList options={LAYOUT_OPTS} value={String(density)} onChange={onDensity} />
+    <Sheet label='Display' onClose={onClose}>
+      <h1>Display</h1>
+      {hasLayout && (
+        <div className='dispsec'>
+          <div className='displabel'>Layout</div>
+          <OptionList options={LAYOUT_OPTS} value={String(density)} onChange={onDensity} />
+        </div>
+      )}
+      {keys.length > 0 && (
+        <div className='dispsec'>
+          <div className='displabel'>
+            <span>Sort by</span>
+            {cur?.key && cap.reversible && (
+              <button
+                className='dirtoggle'
+                onClick={() => onSort(browse, cur.key, order === 'asc' ? 'desc' : 'asc')}
+                aria-label={order === 'asc' ? 'Ascending - tap for descending' : 'Descending - tap for ascending'}
+              >
+                {order === 'desc' ? <ArrowDown size={15} weight='bold' /> : <ArrowUp size={15} weight='bold' />}
+                {order === 'asc' ? 'Ascending' : 'Descending'}
+              </button>
+            )}
           </div>
-        )}
-        {keys.length > 0 && (
-          <div className='dispsec'>
-            <div className='displabel'>
-              <span>Sort by</span>
-              {cur?.key && cap.reversible && (
-                <button
-                  className='dirtoggle'
-                  onClick={() => onSort(browse, cur.key, order === 'asc' ? 'desc' : 'asc')}
-                  aria-label={order === 'asc' ? 'Ascending - tap for descending' : 'Descending - tap for ascending'}
-                >
-                  {order === 'desc' ? <ArrowDown size={15} weight='bold' /> : <ArrowUp size={15} weight='bold' />}
-                  {order === 'asc' ? 'Ascending' : 'Descending'}
-                </button>
-              )}
-            </div>
-            <OptionList options={sortOpts} value={cur?.key || ''} onChange={(v) => onSort(browse, v || null, order)} />
-          </div>
-        )}
-        <div className='acts'><button className='wide' onClick={onClose}>Done</button></div>
-      </div>
-    </div>
+          <OptionList options={sortOpts} value={cur?.key || ''} onChange={(v) => onSort(browse, v || null, order)} />
+        </div>
+      )}
+      <div className='acts'><button className='wide' onClick={onClose}>Done</button></div>
+    </Sheet>
   )
 }
 
 function Library ({
   state, albums, artists, genres, books, recent, showRecent, merged, filter, onFilter, onAddLibrary, cursor, bookCursor, bookCount, bookResumes, onResumeBook, density, updating,
   moreFailed,
-  browse, query, results, now, error, onDismissError, albumsLoaded, reconnecting, firstConnect, revoked,
+  browse, query, results, now, error, albumsLoaded, reconnecting, firstConnect, revoked,
   favs, onFav, cont, onContinue, handoff, playing, onPlayHere,
   onBrowse, onDisplay, onShuffleLibrary, mixing, onSearch, onReconnect, onRefresh, onMore, onMoreBooks,
   onOpenAlbum, onOpenArtist, onOpenGenre, onPlay, onLong, onRequest
@@ -4191,7 +4163,7 @@ function Library ({
 
       {/* Dismiss has to come DOWN as a prop: this is Library, and setError lives in
           App. Calling it here compiled and rendered fine, and did nothing on tap. */}
-      <Problem error={error} onDismiss={onDismissError} />
+      <Problem error={error} />
 
       {/* DEMO MODE says so, every time, on the main screen. The proposal is explicit that the
           demo library "must never look like a paired library" - so this is not dismissable and
@@ -4968,8 +4940,7 @@ const reportMeta = (repo) => ({
 // The card itself. Dismissible where the failure is an event (playback died);
 // permanent where it is the reason a screen is empty (a load failed), because
 // dismissing that would leave a blank page with no explanation.
-function Problem ({ error, onDismiss }) {
-  const [open, setOpen] = useState(false)
+function Problem ({ error }) {
   const info = friendlyError(error)
   if (!info) return null
   const { kind, title, hint, technical } = info
@@ -4982,38 +4953,50 @@ function Problem ({ error, onDismiss }) {
           <div className='ptitle'>{title}</div>
           {hint && <div className='phint'>{hint}</div>}
         </div>
-        {onDismiss && (
-          <button className='pclose' onClick={onDismiss} aria-label='Dismiss'>
-            <X size={16} weight='bold' />
-          </button>
-        )}
       </div>
 
-      {technical && (
-        <>
-          <div className='pacts'>
-            <button className='plink' onClick={() => setOpen(o => !o)} aria-expanded={open}>
-              {open ? 'Hide details' : 'Details'}
-            </button>
-            {/* Three ways out, because each one fails for someone: GitHub makes you
-                SIGN IN before it will show a prefilled issue, mail needs a mail app,
-                and Copy needs neither. All three carry the same redacted report. */}
-            {kind === 'bug' && (
-              <>
-                <button className='plink' onClick={() => openUrl(reportUrl(technical, reportMeta(GITHUB_URL)))}>
-                  Report on GitHub
-                </button>
-                <button className='plink' onClick={() => openUrl(reportMailto(technical, { ...reportMeta(), to: CONTACT_EMAIL }))}>
-                  Email
-                </button>
-                <button className='plink' onClick={() => copyText(redact(technical))}>Copy</button>
-              </>
-            )}
-          </div>
-          {open && <pre className='ptech'>{redact(technical)}</pre>}
-        </>
-      )}
+      {technical && <ProblemDetails kind={kind} technical={technical} />}
     </div>
+  )
+}
+
+function ProblemDetails ({ kind, technical }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <div className='pacts'>
+        <button className='plink' onClick={() => setOpen(o => !o)} aria-expanded={open}>
+          {open ? 'Hide details' : 'Details'}
+        </button>
+        {/* Three ways out, because each one fails for someone: GitHub makes you
+            SIGN IN before it will show a prefilled issue, mail needs a mail app,
+            and Copy needs neither. All three carry the same redacted report. */}
+        {kind === 'bug' && (
+          <>
+            <button className='plink' onClick={() => openUrl(reportUrl(technical, reportMeta(GITHUB_URL)))}>
+              Report on GitHub
+            </button>
+            <button className='plink' onClick={() => openUrl(reportMailto(technical, { ...reportMeta(), to: CONTACT_EMAIL }))}>
+              Email
+            </button>
+            <button className='plink' onClick={() => copyText(redact(technical))}>Copy</button>
+          </>
+        )}
+      </div>
+      {open && <pre className='ptech'>{redact(technical)}</pre>}
+    </>
+  )
+}
+
+// What somebody asked for did not work: `title` is what, `error` is why. No reason at all
+// means nobody answered.
+function Failure ({ title, error, onClose }) {
+  const { kind, title: why, hint, technical } = friendlyError(error || 'offline')
+  return (
+    <Popup title={title} onClose={onClose}>
+      <p>{why}{hint ? ' ' + hint : ''}</p>
+      {kind === 'bug' && <ProblemDetails kind={kind} technical={technical} />}
+    </Popup>
   )
 }
 
@@ -5169,6 +5152,7 @@ function SearchResults ({ results, now, d, artBase, favs, onFav, onOpenAlbum, on
   // searched for is not here, so offer to ask the owner to add it (proposal 2026-07-24,
   // P1). Only when the host supports requests (onRequest set) and you actually typed
   // something. The trimmed query prefills the composer.
+  if (results.error) return <Problem error={results.error} />
   if (!groups.length) {
     const q = (query || '').trim()
     return (
@@ -5484,6 +5468,7 @@ function AlbumScreen ({ id, now, error, onBack, onPlay, onPlayAll, onQueue, onVi
           <div className='headacts'>
             {onFav && <FavHeart on={favs?.album?.has(album.id)} onToggle={() => onFav('album', album)} label='album' />}
             {onPin && <DownloadButton pinned={pinned} pinning={pinning} onPin={onPin} onUnpin={onUnpin} />}
+            <MoreButton name={album.name} onClick={() => onLong({ type: 'album', id: album.id, name: album.name, kind: album.kind })} />
           </div>
         </div>
       </div>
@@ -5573,34 +5558,32 @@ function BookmarksSheet ({ track, positionMs, onClose, onJump, toast }) {
     toast(`Bookmarked ${fmt(at)}`)
   }
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>Bookmarks</h1>
-        {supported
-          ? (
-            <>
-              <div className='bmadd'>
-                <input value={note} placeholder='Note (optional)' maxLength={500} onChange={e => setNote(e.target.value)} />
-                <button className='primary' onClick={save}>
-                  <BookmarkSimple size={16} weight='fill' /> Save {fmt(at)}
-                </button>
-              </div>
-              {marks == null
-                ? <p className='muted sm'>Loading…</p>
-                : marks.length
-                  ? <BookmarkList marks={marks} onJump={onJump} onRemove={(b) => {
-                      setMarks(m => m.filter(x => x.id !== b.id))
-                      call('bookmarkRemove', { trackId: b.trackId, id: b.id }).catch(() => {})
-                    }} />
-                  : <p className='muted sm'>No bookmarks in this book yet.</p>}
-            </>
-            )
-          : <p className='muted sm'>This library is too old for bookmarks. They arrive when its PearTune host is updated.</p>}
-        <div className='acts'>
-          <button className='wide' onClick={onClose}>Close</button>
-        </div>
+    <Sheet label='Bookmarks' onClose={onClose}>
+      <h1>Bookmarks</h1>
+      {supported
+        ? (
+          <>
+            <div className='bmadd'>
+              <input value={note} placeholder='Note (optional)' maxLength={500} onChange={e => setNote(e.target.value)} />
+              <button className='primary' onClick={save}>
+                <BookmarkSimple size={16} weight='fill' /> Save {fmt(at)}
+              </button>
+            </div>
+            {marks == null
+              ? <p className='muted sm'>Loading…</p>
+              : marks.length
+                ? <BookmarkList marks={marks} onJump={onJump} onRemove={(b) => {
+                    setMarks(m => m.filter(x => x.id !== b.id))
+                    call('bookmarkRemove', { trackId: b.trackId, id: b.id }).catch(() => {})
+                  }} />
+                : <p className='muted sm'>No bookmarks in this book yet.</p>}
+          </>
+          )
+        : <p className='muted sm'>Bookmarks need a newer PearTune server. They appear here once it is updated.</p>}
+      <div className='acts'>
+        <button className='wide' onClick={onClose}>Close</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -5663,7 +5646,7 @@ function ArtistScreen ({ id, name, now, onBack, onOpenAlbum, onPlay, onViewArt, 
                 : `${artist.tracks?.length || 0} ${artist.tracks?.length === 1 ? 'track' : 'tracks'}`}
             </p>
           )}
-          {artist && (onFav || dl?.enabled) && (
+          {artist && (
             <div className='headacts'>
               {onFav && <FavHeart on={favs?.artist?.has(id)} onToggle={() => onFav('artist', { id, name: artist.name })} label='artist' />}
               {dl?.enabled && (
@@ -5672,6 +5655,7 @@ function ArtistScreen ({ id, name, now, onBack, onOpenAlbum, onPlay, onViewArt, 
                   groupKey={'artist:' + id} dl={dl}
                 />
               )}
+              <MoreButton name={artist.name || name} onClick={() => onLong({ type: 'artist', id, name: artist.name || name })} />
             </div>
           )}
         </div>
@@ -5757,12 +5741,15 @@ function GenreScreen ({ id, name, now, onBack, onOpenAlbum, onOpenArtist, onPlay
               : `${genre.tracks?.length || 0} ${genre.tracks?.length === 1 ? 'track' : 'tracks'}`}
           </p>
         )}
-        {genre && dl?.enabled && (
+        {genre && (
           <div className='headacts'>
-            <GroupDownloadButton
-              name={genre.name || name} albumIds={albumIdsOf(genre)}
-              groupKey={'genre:' + id} dl={dl}
-            />
+            {dl?.enabled && (
+              <GroupDownloadButton
+                name={genre.name || name} albumIds={albumIdsOf(genre)}
+                groupKey={'genre:' + id} dl={dl}
+              />
+            )}
+            <MoreButton name={genre.name || name} onClick={() => onLong({ type: 'genre', id, name: genre.name || name })} />
           </div>
         )}
       </div>
@@ -6037,10 +6024,8 @@ function PlaylistScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, on
 }
 
 function Row ({ t, on, onPlay, onLong, showTrackNo, art, fav, onFav, count }) {
-  const press = usePress(
-    () => onPlay(t),
-    onLong && (() => onLong({ type: 'track', track: t, name: t.title }))
-  )
+  const more = onLong && (() => onLong({ type: 'track', track: t, name: t.title }))
+  const press = usePress(() => onPlay(t), more)
   return (
     <li className={on ? 'on' : ''} {...press}>
       {showTrackNo && <span className='muted sm no'>{t.track ?? ''}</span>}
@@ -6068,11 +6053,70 @@ function Row ({ t, on, onPlay, onLong, showTrackNo, art, fav, onFav, count }) {
           <Heart size={18} weight={fav ? 'fill' : 'regular'} />
         </button>
       )}
+      {more && <MoreButton name={t.title} onClick={more} />}
     </li>
   )
 }
 
 // --- now playing -------------------------------------------------------------
+
+// The seek bar of both skins. Drag it or tap it: the time follows the finger and the song
+// jumps on letting go. A second finger is a pinch, so it drops the drag.
+const SEEK_KEYS = { ArrowLeft: -5000, ArrowDown: -5000, ArrowRight: 5000, ArrowUp: 5000 }
+function useSeekBar ({ trackId, pos, dur, off }) {
+  const [to, setTo] = useState(null)
+  const finger = useRef(null)
+  const drop = () => { finger.current = null; setTo(null) }
+  useEffect(drop, [trackId])
+  useEffect(() => {
+    const second = (e) => { if (finger.current !== null && e.pointerId !== finger.current) drop() }
+    window.addEventListener('pointerdown', second, true)
+    return () => window.removeEventListener('pointerdown', second, true)
+  }, [])
+
+  const at = to ?? pos
+  const seek = (ms) => {
+    setTo(ms)
+    // The next status brings the new position. Until then the bar would jump back.
+    call('seekTo', { ms }).catch(() => {}).then(() => setTimeout(() => setTo(t => (t === ms && finger.current === null ? null : t)), 600))
+  }
+  const spot = (e) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur)
+  }
+  const bar = {
+    role: 'slider',
+    tabIndex: 0,
+    'aria-label': 'Position',
+    'aria-valuemin': 0,
+    'aria-valuemax': Math.round(dur / 1000),
+    'aria-valuenow': Math.round(at / 1000),
+    'aria-valuetext': `${fmt(at)} of ${fmt(dur)}`,
+    'aria-disabled': !dur || !!off
+  }
+  if (dur && !off) {
+    bar.onPointerDown = (e) => {
+      if (!e.isPrimary || e.button) return
+      try { e.currentTarget.setPointerCapture(e.pointerId) } catch {}
+      finger.current = e.pointerId
+      setTo(spot(e))
+    }
+    bar.onPointerMove = (e) => { if (finger.current === e.pointerId) setTo(spot(e)) }
+    bar.onPointerUp = (e) => {
+      if (finger.current !== e.pointerId) return
+      finger.current = null
+      seek(spot(e))
+    }
+    bar.onPointerCancel = drop
+    bar.onKeyDown = (e) => {
+      const ms = e.key === 'Home' ? 0 : e.key === 'End' ? dur : e.key in SEEK_KEYS ? at + SEEK_KEYS[e.key] : null
+      if (ms === null) return
+      e.preventDefault()
+      seek(Math.max(0, Math.min(dur, ms)))
+    }
+  }
+  return { at, pct: dur ? Math.min(100, (at / dur) * 100) : 0, bar }
+}
 
 // ONE player, two shapes.
 //
@@ -6100,7 +6144,9 @@ function Player ({
   }
   const dur = status?.durationMs || now.durationMs || 0
   const pos = status?.positionMs || 0
-  const pct = dur ? Math.min(100, (pos / dur) * 100) : 0
+  // No seeking while casting: the speaker cannot seek (the Voice PE reports no SEEK)
+  // and the phone this would move is muted, so it would silently do nothing.
+  const { at: shownPos, pct, bar } = useSeekBar({ trackId: now.trackId, pos, dur, off: castingTo })
   const qlen = status?.queueLength ?? now.queueLength ?? 0
 
   // A book plays like a book (proposal 2026-09-13 slice 3): speed and chapters where shuffle
@@ -6153,17 +6199,6 @@ function Player ({
         <RetroMini now={now} status={status} />
       </div>
     )
-  }
-
-  // Tap anywhere on the bar to seek. The seek goes out over P2P as a byte-range
-  // request, which is why range support had to be right from day one.
-  const scrub = (e) => {
-    // No seeking while casting: the speaker cannot seek (the Voice PE reports no SEEK)
-    // and the phone this would move is muted, so a tap here would silently do nothing.
-    if (!dur || castingTo) return
-    const r = e.currentTarget.getBoundingClientRect()
-    const ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))
-    call('seekTo', { ms: Math.round(ratio * dur) })
   }
 
   return (
@@ -6234,11 +6269,11 @@ function Player ({
       {/* ...and this is the half that grows. max-height rather than height, so it
           does not need a magic number that rots the first time a row is added. */}
       <div className='expando'>
-        <div className='bar' onClick={scrub}>
+        <div className='bar' {...bar}>
           <div className='fill' style={{ width: pct + '%' }} />
         </div>
         <div className='times muted sm'>
-          <span>{fmt(pos)}</span>
+          <span>{fmt(shownPos)}</span>
           {/* The LIVE queue length, from status - not the one captured when this
               track started. Add an album to the queue and the count has to move,
               or the only feedback that anything happened is a toast that has
@@ -6261,7 +6296,7 @@ function Player ({
               </button>
               )
             : (
-              <button className={'icon mode' + (shuffle ? ' on' : '')} onClick={onShuffle} aria-label='Shuffle'>
+              <button className={'icon mode' + (shuffle ? ' on' : '')} onClick={onShuffle} aria-label='Shuffle' aria-pressed={!!shuffle}>
                 <Shuffle size={19} weight={shuffle ? 'fill' : 'regular'} />
               </button>
               )}
@@ -6281,7 +6316,7 @@ function Player ({
               </button>
               )
             : (
-              <button className={'icon mode' + (repeat ? ' on' : '')} onClick={onRepeat} aria-label='Repeat'>
+              <button className={'icon mode' + (repeat ? ' on' : '')} onClick={onRepeat} aria-label='Repeat' aria-pressed={!!repeat}>
                 {repeat === 1
                   ? <RepeatOnce size={19} weight='fill' />
                   : <Repeat size={19} weight={repeat === 2 ? 'fill' : 'regular'} />}
@@ -6359,20 +6394,18 @@ const fmtRate = (r) => `${Number(r).toFixed(2).replace(/\.?0+$/, '')}x`
 // How fast books play. One speed for all books, remembered; music always plays at 1x.
 function SpeedSheet ({ rate, onClose, onPick }) {
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>Playback speed</h1>
-        <p className='muted sm'>For books. Music always plays at normal speed.</p>
-        <div className='acts'>
-          {BOOK_RATES.map(r => (
-            <button key={r} className={'wide' + (Math.abs(rate - r) < 0.001 ? ' on' : '')} onClick={() => onPick(r)}>
-              {r === 1 ? '1x (normal)' : fmtRate(r)}
-            </button>
-          ))}
-          <button className='wide' onClick={onClose}>Cancel</button>
-        </div>
+    <Sheet label='Playback speed' onClose={onClose}>
+      <h1>Playback speed</h1>
+      <p className='muted sm'>For books. Music always plays at normal speed.</p>
+      <div className='acts'>
+        {BOOK_RATES.map(r => (
+          <button key={r} className={'wide' + (Math.abs(rate - r) < 0.001 ? ' on' : '')} onClick={() => onPick(r)}>
+            {r === 1 ? '1x (normal)' : fmtRate(r)}
+          </button>
+        ))}
+        <button className='wide' onClick={onClose}>Cancel</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -6380,20 +6413,18 @@ function SpeedSheet ({ rate, onClose, onPick }) {
 function ChaptersSheet ({ chapters, positionMs, onClose, onPick }) {
   const at = chapterAt(chapters, positionMs)
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet chaptersheet' onClick={e => e.stopPropagation()}>
-        <h1>Chapters</h1>
-        <div className='acts'>
-          {chapters.map((c, i) => (
-            <button key={i} className={'wide chapterrow' + (i === at ? ' on' : '')} onClick={() => onPick(c)}>
-              <span className='chaptertitle'>{c.title || `Chapter ${i + 1}`}</span>
-              <span className='muted sm'>{fmt(c.startMs)}</span>
-            </button>
-          ))}
-          <button className='wide' onClick={onClose}>Close</button>
-        </div>
+    <Sheet label='Chapters' className='chaptersheet' onClose={onClose}>
+      <h1>Chapters</h1>
+      <div className='acts'>
+        {chapters.map((c, i) => (
+          <button key={i} className={'wide chapterrow' + (i === at ? ' on' : '')} onClick={() => onPick(c)}>
+            <span className='chaptertitle'>{c.title || `Chapter ${i + 1}`}</span>
+            <span className='muted sm'>{fmt(c.startMs)}</span>
+          </button>
+        ))}
+        <button className='wide' onClick={onClose}>Close</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -6415,27 +6446,25 @@ function LyricsSheet ({ lyrics, title, positionMs, onClose, onSeek }) {
   }, [at])
 
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet lyricsheet' onClick={e => e.stopPropagation()}>
-        <h1>{title || 'Lyrics'}</h1>
-        <div className='lyriclines'>
-          {lines.length === 0 && <p className='muted sm'>No words for this one.</p>}
-          {lines.map((l, i) => (
-            <p
-              key={i}
-              ref={i === at ? ref : null}
-              className={'lyricline' + (i === at ? ' on' : '') + (synced && i < at ? ' past' : '')}
-              onClick={synced && l.t !== null ? () => onSeek(l.t) : undefined}
-            >
-              {l.text || '\u00a0'}
-            </p>
-          ))}
-        </div>
-        <div className='acts'>
-          <button className='wide' onClick={onClose}>Close</button>
-        </div>
+    <Sheet label={title || 'Lyrics'} className='lyricsheet' onClose={onClose}>
+      <h1>{title || 'Lyrics'}</h1>
+      <div className='lyriclines'>
+        {lines.length === 0 && <p className='muted sm'>No words for this one.</p>}
+        {lines.map((l, i) => (
+          <p
+            key={i}
+            ref={i === at ? ref : null}
+            className={'lyricline' + (i === at ? ' on' : '') + (synced && i < at ? ' past' : '')}
+            onClick={synced && l.t !== null ? () => onSeek(l.t) : undefined}
+          >
+            {l.text || '\u00a0'}
+          </p>
+        ))}
       </div>
-    </div>
+      <div className='acts'>
+        <button className='wide' onClick={onClose}>Close</button>
+      </div>
+    </Sheet>
   )
 }
 
@@ -6471,44 +6500,42 @@ function SleepCountdown ({ sleep }) {
 function SleepSheet ({ sleep, onClose, onPick, hasChapters }) {
   const cur = sleep?.active ? sleep.minutes : null
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>Sleep timer</h1>
-        <p className='muted sm'>Fade out and pause after…</p>
-        <div className='acts'>
-          {[15, 30, 45, 60].map(m => (
-            <button
-              key={m}
-              className={'wide' + (cur === m ? ' on' : '')}
-              onClick={() => onPick({ minutes: m })}
-            >
-              <Moon size={16} weight='regular' /> {m} minutes
-            </button>
-          ))}
+    <Sheet label='Sleep timer' onClose={onClose}>
+      <h1>Sleep timer</h1>
+      <p className='muted sm'>Fade out and pause after…</p>
+      <div className='acts'>
+        {[15, 30, 45, 60].map(m => (
           <button
-            className={'wide' + (sleep?.endOfTrack ? ' on' : '')}
-            onClick={() => onPick({ endOfTrack: true })}
+            key={m}
+            className={'wide' + (cur === m ? ' on' : '')}
+            onClick={() => onPick({ minutes: m })}
           >
-            <MusicNotes size={16} weight='regular' /> End of track
+            <Moon size={16} weight='regular' /> {m} minutes
           </button>
-          {/* Only for a book with chapters (proposal 2026-09-13); the shell follows chapter jumps. */}
-          {hasChapters && (
-            <button
-              className={'wide' + (sleep?.endOfChapter ? ' on' : '')}
-              onClick={() => onPick({ endOfChapter: true })}
-            >
-              <ListNumbers size={16} weight='regular' /> End of chapter
-            </button>
-          )}
-          {sleep?.active && (
-            <button className='wide' onClick={() => onPick({ off: true })}>
-              Turn off timer
-            </button>
-          )}
-          <button className='wide' onClick={onClose}>Cancel</button>
-        </div>
+        ))}
+        <button
+          className={'wide' + (sleep?.endOfTrack ? ' on' : '')}
+          onClick={() => onPick({ endOfTrack: true })}
+        >
+          <MusicNotes size={16} weight='regular' /> End of track
+        </button>
+        {/* Only for a book with chapters (proposal 2026-09-13); the shell follows chapter jumps. */}
+        {hasChapters && (
+          <button
+            className={'wide' + (sleep?.endOfChapter ? ' on' : '')}
+            onClick={() => onPick({ endOfChapter: true })}
+          >
+            <ListNumbers size={16} weight='regular' /> End of chapter
+          </button>
+        )}
+        {sleep?.active && (
+          <button className='wide' onClick={() => onPick({ off: true })}>
+            Turn off timer
+          </button>
+        )}
+        <button className='wide' onClick={onClose}>Cancel</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -6524,45 +6551,43 @@ function SleepSheet ({ sleep, onClose, onPick, hasChapters }) {
 // cannot scrub at all. Better said here than reported as a bug.
 function SpeakerSheet ({ speakers, castingTo, onClose, onPick, onHere, busy }) {
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>Play on</h1>
-        <div className='acts'>
-          <button className={'wide' + (castingTo ? '' : ' on')} onClick={onHere} disabled={busy}>
-            <DeviceMobile size={16} weight='regular' /> This phone
+    <Sheet label='Play on' onClose={onClose}>
+      <h1>Play on</h1>
+      <div className='acts'>
+        <button className={'wide' + (castingTo ? '' : ' on')} onClick={onHere} disabled={busy}>
+          <DeviceMobile size={16} weight='regular' /> This phone
+        </button>
+        {speakers.map(s => (
+          <button
+            key={s.entityId}
+            className={'wide' + (castingTo === s.entityId ? ' on' : '')}
+            onClick={() => onPick(s.entityId)}
+            disabled={busy}
+          >
+            <SpeakerHigh size={16} weight='regular' /> {s.name}
           </button>
-          {speakers.map(s => (
-            <button
-              key={s.entityId}
-              className={'wide' + (castingTo === s.entityId ? ' on' : '')}
-              onClick={() => onPick(s.entityId)}
-              disabled={busy}
-            >
-              <SpeakerHigh size={16} weight='regular' /> {s.name}
-            </button>
-          ))}
-          {!speakers.length && <p className='muted sm'>No speakers found.</p>}
-          {/* "Everything else works as usual" USED TO END THIS, and it stopped being true.
-              While casting, the phone's own player is deliberately paused and muted (it is a
-              silent placeholder queue), and the lock screen can only mirror that player - so
-              its button reads Play the whole time, however the speaker is doing. expo-audio's
-              AudioLockScreenOptions is only { showSeekForward, showSeekBackward }; there is no
-              way to say "show pause" while the underlying player is paused, and the only route
-              to an honest button is keeping the phone playing a long silent item, which
-              reintroduces the racing hazard the one-second queue exists to avoid.
-              So the button is not going to be fixed, and the honest thing is to say what it
-              does: it TOGGLES the speaker (PR #327), which is more than it used to do -
-              pressing it once destroyed the cast outright. */}
-          {castingTo &&
-            <p className='muted sm'>
-              There is a short gap between tracks on a speaker, and you cannot scrub
-              through a song. On the lock screen the button always shows Play - tap it
-              to pause the speaker, and again to carry on.
-            </p>}
-          <button className='wide' onClick={onClose}>Cancel</button>
-        </div>
+        ))}
+        {!speakers.length && <p className='muted sm'>No speakers found.</p>}
+        {/* "Everything else works as usual" USED TO END THIS, and it stopped being true.
+            While casting, the phone's own player is deliberately paused and muted (it is a
+            silent placeholder queue), and the lock screen can only mirror that player - so
+            its button reads Play the whole time, however the speaker is doing. expo-audio's
+            AudioLockScreenOptions is only { showSeekForward, showSeekBackward }; there is no
+            way to say "show pause" while the underlying player is paused, and the only route
+            to an honest button is keeping the phone playing a long silent item, which
+            reintroduces the racing hazard the one-second queue exists to avoid.
+            So the button is not going to be fixed, and the honest thing is to say what it
+            does: it TOGGLES the speaker (PR #327), which is more than it used to do -
+            pressing it once destroyed the cast outright. */}
+        {castingTo &&
+          <p className='muted sm'>
+            There is a short gap between tracks on a speaker, and you cannot scrub
+            through a song. On the lock screen the button always shows Play - tap it
+            to pause the speaker, and again to carry on.
+          </p>}
+        <button className='wide' onClick={onClose}>Cancel</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -6572,8 +6597,7 @@ function SpeakerSheet ({ speakers, castingTo, onClose, onPick, onHere, busy }) {
 // is purely a re-facing. An original look inspired by the classic player, not anyone's artwork.
 function RetroPlayer ({ now, status, shuffle, repeat, onShuffle, onRepeat, onStop, onViewArt, onCollapse, sleep, onSleep, items = [], index = 0, onJump, fav, onFav }) {
   const dur = status?.durationMs || now.durationMs || 0
-  const pos = status?.positionMs || 0
-  const pct = dur ? Math.min(100, (pos / dur) * 100) : 0
+  const { at: pos, pct, bar } = useSeekBar({ trackId: now.trackId, pos: status?.positionMs || 0, dur })
   const playing = !!status?.playing
   const idx = (status?.index ?? now.index ?? 0) + 1
   const s = Math.floor(pos / 1000)
@@ -6656,13 +6680,6 @@ function RetroPlayer ({ now, status, shuffle, repeat, onShuffle, onRepeat, onSto
     return () => cancelAnimationFrame(raf)
   }, [])
 
-  const scrub = (e) => {
-    if (!dur) return
-    const r = e.currentTarget.getBoundingClientRect()
-    const ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))
-    call('seekTo', { ms: Math.round(ratio * dur) })
-  }
-
   return (
     <div className='retro'>
       <div className='rt-win'>
@@ -6702,7 +6719,7 @@ function RetroPlayer ({ now, status, shuffle, repeat, onShuffle, onRepeat, onSto
             <canvas ref={vizRef} className='rt-viz' width='300' height='40' onClick={onViewArt} />
           </div>
 
-          <div className='rt-seek' onClick={scrub}>
+          <div className='rt-seek' {...bar}>
             <div className='rt-prog' style={{ width: pct + '%' }} />
             <div className='rt-knob' style={{ left: pct + '%' }} />
           </div>
@@ -6717,8 +6734,8 @@ function RetroPlayer ({ now, status, shuffle, repeat, onShuffle, onRepeat, onSto
               <button className={'rt-btn rt-fav' + (fav ? ' lit' : '')} onClick={onFav} aria-label={fav ? 'Remove from favorites' : 'Add to favorites'}>♥</button>
             )}
             <span className='rt-sp' />
-            <button className={'rt-btn rt-tg' + (shuffle ? ' lit' : '')} onClick={onShuffle}>SHUF</button>
-            <button className={'rt-btn rt-tg' + (repeat ? ' lit' : '')} onClick={onRepeat}>{repeat === 1 ? 'REP1' : 'REP'}</button>
+            <button className={'rt-btn rt-tg' + (shuffle ? ' lit' : '')} onClick={onShuffle} aria-label='Shuffle' aria-pressed={!!shuffle}>SHUF</button>
+            <button className={'rt-btn rt-tg' + (repeat ? ' lit' : '')} onClick={onRepeat} aria-label='Repeat' aria-pressed={!!repeat}>{repeat === 1 ? 'REP1' : 'REP'}</button>
             <button className={'rt-btn rt-tg' + (sleep?.active ? ' lit' : '')} onClick={() => { haptic('light'); onSleep() }} aria-label='Sleep timer'>{sleepLabel}</button>
           </div>
         </div>
@@ -7162,19 +7179,17 @@ function OwnerPairSheet ({ link, toast, onClose }) {
   const copy = () => { copyText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); toast('Link copied') }
   const share = () => call('shell:share', { title: 'PearTune', text: link }).catch(() => {})
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>Pair a device</h1>
-        <p className='muted sm'>If you’re together, they scan this. Otherwise send them the link. It works for 5 minutes and lets in one device.</p>
-        {qr && <div className='pairqr'><img src={qr} alt='Pairing QR code' /></div>}
-        <div className='key addr' style={{ marginTop: '.2rem' }}>{link}</div>
-        <div className='pairbtns'>
-          <button onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
-          <button className='primary' onClick={share}>Share</button>
-        </div>
-        <button className='wide' onClick={onClose}>Done</button>
+    <Sheet label='Pair a device' onClose={onClose}>
+      <h1>Pair a device</h1>
+      <p className='muted sm'>If you’re together, they scan this. Otherwise send them the link. It works for 5 minutes and lets in one device.</p>
+      {qr && <div className='pairqr'><img src={qr} alt='Pairing QR code' /></div>}
+      <div className='key addr' style={{ marginTop: '.2rem' }}>{link}</div>
+      <div className='pairbtns'>
+        <button onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+        <button className='primary' onClick={share}>Share</button>
       </div>
-    </div>
+      <button className='wide' onClick={onClose}>Done</button>
+    </Sheet>
   )
 }
 
@@ -7630,17 +7645,16 @@ function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefre
               slow and superseded by the relay backstop.) */}
           <div className='row'>
             <div>
-              <div className='label'>Use the relay when direct fails</div>
+              <div className='label'>Use the relay when needed</div>
               <div className='desc'>
-                On by default. If your phone and server can’t connect directly (strict
-                carrier NAT), route through PeerLoom’s relay - it only ever carries the
-                encrypted stream, never your files. Turn off for pure peer-to-peer, at the
-                cost of connecting from some networks.
+                On some mobile networks your phone can’t reach the server directly. The
+                connection then goes through PeerLoom’s relay, encrypted, and the relay keeps no
+                copy. With this off, PearTune can’t connect from those networks.
               </div>
             </div>
             <button
               className={'toggle' + (useRelay ? ' on' : '')} role='switch' aria-checked={useRelay}
-              aria-label='Use the relay when direct fails' onClick={toggleRelay}
+              aria-label='Use the relay when needed' onClick={toggleRelay}
             />
           </div>
           <div className='btnrow'>
@@ -7717,10 +7731,10 @@ function About ({ onDonate, onNotes, deviceKey }) {
 
       <Section id='how' title='How it works' Icon={Info} open={open === 'how'} onToggle={toggle}>
         <p>
-          PearTune plays your music straight off the machine it already lives on -
-          an Umbrel, a NAS, an old desktop - over an encrypted peer-to-peer
-          connection. No port forwarding, no VPN, no dynamic DNS, no account, and
-          no copy of your library in anyone's cloud.
+          PearTune plays your music straight off the computer it already lives on,
+          such as an Umbrel, a NAS or an old desktop. Your phone and that computer
+          connect directly and encrypted. You don't change anything on your router,
+          and there is no VPN, no account and no copy of your library in anyone's cloud.
         </p>
         <p>
           The machine does not have to be yours. Whoever runs a library can let a
@@ -7734,15 +7748,14 @@ function About ({ onDonate, onNotes, deviceKey }) {
           off in the middle of a song.
         </p>
         <p>
-          On a few networks too strict for a direct connection (some carrier NATs),
-          and only then, your phone routes through a relay run by PeerLoom. It carries
-          the still-encrypted stream in transit only - never a stored copy of your
-          music, and it cannot see the contents, just that your device is reaching
-          that server. It is optional: turn it off in Settings → Connection for pure
-          peer-to-peer, at the cost of connecting from some networks.
+          Some mobile networks don't allow a direct connection. Only then your phone
+          goes through a relay run by PeerLoom. The relay passes the music on encrypted
+          and keeps no copy. It can't see what you play, only that your phone is
+          reaching that server. You can turn it off in Settings, Connection. PearTune
+          then can't connect from those networks.
         </p>
         <div className='btnrow'>
-          <button onClick={() => openUrl('https://pears.com/')}>Learn about P2P ↗</button>
+          <button onClick={() => openUrl('https://pears.com/')}>Learn about the technology ↗</button>
         </div>
       </Section>
 
@@ -7862,7 +7875,7 @@ function Section ({ id, title, Icon, open, onToggle, children }) {
 // scrolling screen), not here - a bottom-sheet list did not scale (Tim, 2026-07-24).
 // On send it closes and onSent refreshes that view. v1 is a human queue: the owner adds
 // the music by hand and it appears on the next scan.
-function RequestComposer ({ prefill, onClose, toast, onUnsupported, onSent }) {
+function RequestComposer ({ prefill, onClose, toast, fail, onUnsupported, onSent }) {
   const [kind, setKind] = useState('album')
   const [name, setName] = useState(prefill || '')
   const [artist, setArtist] = useState('')
@@ -7872,14 +7885,13 @@ function RequestComposer ({ prefill, onClose, toast, onUnsupported, onSent }) {
     const nm = name.trim()
     if (!nm) return
     setBusy(true)
-    const r = await call('requestAdd', { kind, name: nm, artist: artist.trim() || undefined }).catch(() => null)
+    const r = await call('requestAdd', { kind, name: nm, artist: artist.trim() || undefined }).catch(e => ({ error: e.message }))
     setBusy(false)
     if (!r?.ok) {
-      haptic('warn')
       // An old host with no request method: tell the app to hide the affordance for the
       // rest of the session (feature-detect, same posture as favorites/playlists), then close.
-      if (r?.supported === false) { toast('This library’s server is too old for requests', true); return onUnsupported?.() }
-      return toast(r?.error || 'Could not send the request', true)
+      if (r?.supported === false) { fail('Could not send the request', OLD_SERVER); return onUnsupported?.() }
+      return fail('Could not send the request', r?.error)
     }
     haptic('success')
     // Merged mode fans out to every connected library (r.sent); single-host returns a
@@ -7894,26 +7906,24 @@ function RequestComposer ({ prefill, onClose, toast, onUnsupported, onSent }) {
   const KINDS = [['album', 'Album'], ['artist', 'Artist'], ['track', 'Track']]
 
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>Request music</h1>
-        <p className='muted sm'>Ask whoever runs this library to add something that isn’t here yet. They decide.</p>
-        <div className='seg wide' style={{ marginTop: '.4rem' }}>
-          {KINDS.map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}
-        </div>
-        <input value={name} autoFocus placeholder={kind === 'artist' ? 'Artist name' : kind === 'album' ? 'Album title' : 'Song title'}
-          maxLength={200} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === 'Enter' && !busy && send()} />
-        {kind !== 'artist' &&
-          <input value={artist} placeholder='Artist (optional)' maxLength={200} onChange={e => setArtist(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && !busy && send()} />}
-        <div className='btnrow' style={{ marginTop: '.5rem' }}>
-          <button onClick={onClose}>Cancel</button>
-          <button className='primary' onClick={send} disabled={busy || !name.trim()}>
-            {busy ? 'Requesting…' : 'Request'}
-          </button>
-        </div>
+    <Sheet label='Request music' onClose={onClose}>
+      <h1>Request music</h1>
+      <p className='muted sm'>Ask whoever runs this library to add something that isn’t here yet. They decide.</p>
+      <div className='seg wide' style={{ marginTop: '.4rem' }}>
+        {KINDS.map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}
       </div>
-    </div>
+      <input value={name} autoFocus placeholder={kind === 'artist' ? 'Artist name' : kind === 'album' ? 'Album title' : 'Song title'}
+        maxLength={200} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === 'Enter' && !busy && send()} />
+      {kind !== 'artist' &&
+        <input value={artist} placeholder='Artist (optional)' maxLength={200} onChange={e => setArtist(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && !busy && send()} />}
+      <div className='btnrow' style={{ marginTop: '.5rem' }}>
+        <button onClick={onClose}>Cancel</button>
+        <button className='primary' onClick={send} disabled={busy || !name.trim()}>
+          {busy ? 'Requesting…' : 'Request'}
+        </button>
+      </div>
+    </Sheet>
   )
 }
 
@@ -7937,17 +7947,15 @@ function WhatsNew ({ sections, onClose }) {
   // Seen once it is on screen.
   useEffect(() => { call('setSettings', { whatsNewSeen: APP_VERSION }).catch(() => {}) }, [])
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet notes' role='dialog' aria-label='What’s new in PearTune' onClick={e => e.stopPropagation()}>
-        <h1>What’s new in PearTune</h1>
-        {sections
-          ? <NoteSections sections={sections} />
-          : RELEASE_NOTES.map(e => <Fragment key={e.version}><h2>{e.version}</h2><NoteSections sections={e.sections} /></Fragment>)}
-        <div className='acts'>
-          <button className='primary wide' onClick={() => { haptic('light'); onClose() }}>OK</button>
-        </div>
+    <Sheet label='What’s new in PearTune' className='notes' onClose={onClose}>
+      <h1>What’s new in PearTune</h1>
+      {sections
+        ? <NoteSections sections={sections} />
+        : RELEASE_NOTES.map(e => <Fragment key={e.version}><h2>{e.version}</h2><NoteSections sections={e.sections} /></Fragment>)}
+      <div className='acts'>
+        <button className='primary wide' onClick={() => { haptic('light'); onClose() }}>OK</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -7957,20 +7965,18 @@ function WhatsNew ({ sections, onClose }) {
 // the app and not a pop-up ad.
 function DonationNudge ({ onDonate, onDismiss }) {
   return (
-    <div className='sheetwrap' onClick={onDismiss}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>⚡ Enjoying PearTune?</h1>
-        <p className='muted sm'>
-          PearTune is free and open source - no ads, no accounts, no subscriptions. If it
-          is useful to you, a tip helps keep it that way. Entirely optional.
-        </p>
-        <div className='acts'>
-          <button className='primary wide' onClick={() => { haptic('light'); onDonate() }}>Support PearTune</button>
-          <button className='wide' onClick={() => { haptic('light'); onDismiss() }}>Maybe later</button>
-          <button className='wide' onClick={() => { haptic('light'); onDismiss() }}>Already did · thanks ✓</button>
-        </div>
+    <Sheet label='Enjoying PearTune?' onClose={onDismiss}>
+      <h1>⚡ Enjoying PearTune?</h1>
+      <p className='muted sm'>
+        PearTune is free and open source - no ads, no accounts, no subscriptions. If it
+        is useful to you, a tip helps keep it that way. Entirely optional.
+      </p>
+      <div className='acts'>
+        <button className='primary wide' onClick={() => { haptic('light'); onDonate() }}>Support PearTune</button>
+        <button className='wide' onClick={() => { haptic('light'); onDismiss() }}>Maybe later</button>
+        <button className='wide' onClick={() => { haptic('light'); onDismiss() }}>Already did · thanks ✓</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -7979,22 +7985,20 @@ function DonationNudge ({ onDonate, onDismiss }) {
 // the new Manage view, says what it does and drops the person straight into it.
 function OwnerTour ({ libraryName, onShow, onDismiss }) {
   return (
-    <div className='sheetwrap' onClick={onDismiss}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <div className='tourbadge'><UsersThree size={30} weight='fill' /></div>
-        <h1>You’re an owner now</h1>
-        <p className='muted sm'>
-          {libraryName ? <>You look after <b>{libraryName}</b>. </> : <>You look after this library. </>}
-          There’s a new <b>Manage</b> tab under <b>You</b> where you run it: see every device
-          that has access and cut one off at any time, add a device by QR or link, and answer
-          music requests.
-        </p>
-        <div className='acts'>
-          <button className='primary wide' onClick={() => { haptic('light'); onShow() }}>Show me</button>
-          <button className='wide' onClick={() => { haptic('light'); onDismiss() }}>Got it</button>
-        </div>
+    <Sheet label='You’re an owner now' onClose={onDismiss}>
+      <div className='tourbadge'><UsersThree size={30} weight='fill' /></div>
+      <h1>You’re an owner now</h1>
+      <p className='muted sm'>
+        {libraryName ? <>You look after <b>{libraryName}</b>. </> : <>You look after this library. </>}
+        There’s a new <b>Manage</b> tab under <b>You</b> where you run it: see every device
+        that has access and cut one off at any time, add a device by QR or link, and answer
+        music requests.
+      </p>
+      <div className='acts'>
+        <button className='primary wide' onClick={() => { haptic('light'); onShow() }}>Show me</button>
+        <button className='wide' onClick={() => { haptic('light'); onDismiss() }}>Got it</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -8018,39 +8022,37 @@ function DonationSheet ({ onClose }) {
   }
 
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={e => e.stopPropagation()}>
-        <h1>⚡ Bitcoin Lightning ⚡</h1>
-        <p className='muted sm'>
-          Support PearTune with Bitcoin over Lightning (fast and low-fee), or
-          on-chain.
-        </p>
+    <Sheet label='Bitcoin Lightning' onClose={onClose}>
+      <h1>⚡ Bitcoin Lightning ⚡</h1>
+      <p className='muted sm'>
+        Support PearTune with Bitcoin over Lightning (fast and low-fee), or
+        on-chain.
+      </p>
 
-        {hasWallet && (
-          <button
-            className='primary wide'
-            onClick={() => { openUrl('lightning:' + LIGHTNING_ADDRESS); onClose() }}
-          >
-            Open in your Lightning wallet
-          </button>
-        )}
+      {hasWallet && (
+        <button
+          className='primary wide'
+          onClick={() => { openUrl('lightning:' + LIGHTNING_ADDRESS); onClose() }}
+        >
+          Open in your Lightning wallet
+        </button>
+      )}
 
-        <h2>Lightning address</h2>
-        <div className='key'>{LIGHTNING_ADDRESS}</div>
-        <div className='btnrow'>
-          <button onClick={() => copy('ln', LIGHTNING_ADDRESS)}>{copied === 'ln' ? 'Copied' : 'Copy'}</button>
-          <button onClick={() => openUrl(STRIKE_TIP_URL)}>Pay in a browser ↗</button>
-        </div>
-
-        <h2>On-chain Bitcoin</h2>
-        <div className='key'>{BTC_ONCHAIN_ADDRESS}</div>
-        <div className='btnrow'>
-          <button onClick={() => copy('btc', BTC_ONCHAIN_ADDRESS)}>{copied === 'btc' ? 'Copied' : 'Copy'}</button>
-        </div>
-
-        <button className='wide' style={{ marginTop: '1rem' }} onClick={onClose}>Close</button>
+      <h2>Lightning address</h2>
+      <div className='key'>{LIGHTNING_ADDRESS}</div>
+      <div className='btnrow'>
+        <button onClick={() => copy('ln', LIGHTNING_ADDRESS)}>{copied === 'ln' ? 'Copied' : 'Copy'}</button>
+        <button onClick={() => openUrl(STRIKE_TIP_URL)}>Pay in a browser ↗</button>
       </div>
-    </div>
+
+      <h2>On-chain Bitcoin</h2>
+      <div className='key'>{BTC_ONCHAIN_ADDRESS}</div>
+      <div className='btnrow'>
+        <button onClick={() => copy('btc', BTC_ONCHAIN_ADDRESS)}>{copied === 'btc' ? 'Copied' : 'Copy'}</button>
+      </div>
+
+      <button className='wide' style={{ marginTop: '1rem' }} onClick={onClose}>Close</button>
+    </Sheet>
   )
 }
 
@@ -8125,7 +8127,7 @@ function Onboarding ({
     return (
       <div className='center onboard'>
         {owner ? <Wordmark /> : <h1>Whose music is it?</h1>}
-        <p className='muted'>PearTune plays from a <b>PearTune server</b>: a computer with the music on it, running the PearTune host.</p>
+        <p className='muted'>PearTune plays from a <b>PearTune server</b>: a program on the computer that has the music. For a friend’s music you don’t need your own.</p>
         {!owner
           ? (
             <>
@@ -8144,17 +8146,16 @@ function Onboarding ({
               <div className='namebox'>
                 {owner === 'mine'
                   ? <p className='sm'>
-                      Install the PearTune host on that computer and open its dashboard - it walks you
-                      through naming the library, pointing it at your music and showing a pairing code.
-                      Then come back here and scan it - or copy the pairing link under the code and paste
-                      it instead, at the pairing step.
+                      Install the PearTune server on that computer and open its dashboard, a page in your
+                      browser. It asks for a name and where your music is, then shows a pairing code.
+                      Come back here and scan the code, or copy the link under it and paste it on the
+                      next screen.
                     </p>
                   : <p className='sm'>
-                      Ask them to open their PearTune dashboard and press <b>Pair a device</b>. If you are
-                      with them, scan the QR code it shows. If you are not, they can copy the pairing link
-                      underneath it and send it to you - you can paste that instead of scanning, at the
-                      pairing step. Either way it lasts five minutes, and you do not have to be on their
-                      wifi.
+                      You don’t need to install anything else. Ask your friend to open their PearTune
+                      dashboard and press <b>Pair a device</b>. If you are together, scan the code it shows.
+                      If not, they can send you the link under it and you paste it on the next screen. The
+                      code works for five minutes, and you don’t have to be on their Wi-Fi.
                     </p>}
               </div>
               {/* The one link a new operator follows OUT of the app, so it should land on the page
@@ -8247,8 +8248,8 @@ function Onboarding ({
         {addHost && !firstServer
           ? 'Open the PearTune dashboard on the server you want to add - yours or a friend’s - and show its pairing code.'
           : owner === 'friend'
-            ? 'Scan the pairing code from their dashboard - or paste the link they sent you.'
-            : 'Show the pairing code on the server’s dashboard and scan it - or paste the link under it.'}
+            ? 'Scan the code your friend shows you, or paste the link they sent you.'
+            : 'Show the pairing code on your server’s dashboard and scan it, or paste the link under it.'}
       </p>
       <ScanCode />
       <Problem error={error} />

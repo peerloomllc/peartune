@@ -56,8 +56,33 @@ test('browse offers a parent, except at the root', async (t) => {
   assert.equal((await browse('/')).parent, null)
 })
 
-test('a path that does not exist is an ERROR, not an empty listing', async () => {
+test('on Windows the top level is the list of drives', async (t) => {
+  const d = await tree(t)
+  const windows = { windows: true, drives: async () => ['C:\\', d] }
+  const top = await browse('/', windows)
+  assert.equal(top.name, 'This computer')
+  assert.equal(top.parent, null)
+  assert.deepEqual(top.dirs.map(x => x.path), ['C:\\', d])
+  assert.equal(top.dirs[1].music, true)
+  assert.equal((await browse(d, windows)).parent, path.dirname(d))
+})
+
+test('a path that does not exist is an ERROR, not an empty listing', async (t) => {
+  await assert.rejects(browse('/definitely/not/here'), /is not there\. If it is on another drive/)
+  process.env.PEARTUNE_CONTAINER = '1'
+  t.after(() => { delete process.env.PEARTUNE_CONTAINER })
   await assert.rejects(browse('/definitely/not/here'), /does not exist inside the PearTune container/)
+})
+
+test('a folder inside one you already have is noticed, on Windows too', async () => {
+  const { inside } = await import('../host/ui/app/folders.js')
+  assert.ok(inside('/music/jazz', '/music/'))
+  assert.ok(!inside('/music2', '/music'))
+  assert.ok(!inside('/Music/jazz', '/music'), 'capitals count on Linux')
+  assert.ok(inside('D:\\Music\\Jazz', 'd:\\music'))
+  assert.ok(inside('D:/Music/Jazz', 'D:\\'))
+  assert.ok(!inside('D:\\Music2', 'D:\\Music'))
+  assert.ok(inside('\\\\nas\\music\\jazz', '\\\\NAS\\music'))
 })
 
 test('a file where a folder should be is an error', async (t) => {

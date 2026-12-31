@@ -1728,8 +1728,8 @@ export default function App () {
   // The "Play here" button: claim the token + fetch the session queue (worklet), then play it.
   // Fire-and-forget from the UI's side - it reacts to play:started like any other playback.
   async function playHere () {
-    const s: any = await call('sessionTakeover').catch(() => null)
-    if (!s?.ok) { toWeb('play:error', { error: 'Could not take over the session.' }); return { ok: false } }
+    const s: any = await call('sessionTakeover').catch((e: any) => ({ error: e?.message }))
+    if (!s?.ok) { toWeb('play:error', { error: s?.error, takeover: true }); return { ok: false } }
     return playSession(s)
   }
 

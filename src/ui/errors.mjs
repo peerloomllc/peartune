@@ -47,7 +47,24 @@ export function friendlyError (raw) {
       technical: m
     }
   }
-  if (/revoked|denied|no grant|not allowed|forbidden|unauthorized/i.test(m)) {
+  if (/^Home Assistant /.test(m)) return { kind: 'plain', title: m + '.' }
+  if (/no space left|ENOSPC|disk full/i.test(m)) {
+    return {
+      kind: 'known',
+      title: 'There is no room left on this phone.',
+      hint: 'Remove a download or something else, then try again.',
+      technical: m
+    }
+  }
+  if (/short transcode download|incomplete download/i.test(m)) {
+    return {
+      kind: 'known',
+      title: 'The connection broke off before the album was complete.',
+      hint: 'Press Download again for the rest.',
+      technical: m
+    }
+  }
+  if (/revoked|access removed|denied|no grant|not allowed|forbidden|unauthorized/i.test(m)) {
     return {
       kind: 'known',
       title: "Your library stopped this device's access.",
@@ -57,11 +74,11 @@ export function friendlyError (raw) {
   }
   // "could not reach the host" is what the client now says for a dial that never opened, and it
   // reached the user verbatim - developer wording for exactly the thing this branch translates.
-  if (/could not reach|couldn't reach|cannot reach|unreachable|timed out|timeout|offline|disconnect|connection|network|refused|ENOTFOUND|ECONN/i.test(m)) {
+  if (/could not reach|couldn't reach|cannot reach|unreachable|timed out|timeout|offline|disconnect|not connected|channel closed|client closed|no progress|connection|network|refused|ENOTFOUND|ECONN/i.test(m)) {
     return {
       kind: 'known',
       title: "Can't reach your library right now.",
-      hint: 'Check the server is on and that this phone and it can see each other on the network.',
+      hint: 'Check that the server is switched on and this phone has an internet connection.',
       technical: m
     }
   }
@@ -69,7 +86,7 @@ export function friendlyError (raw) {
     return {
       kind: 'known',
       title: "That isn't in your library any more.",
-      hint: 'It may have been moved or removed on the server. Pull to refresh, or rescan from the dashboard.',
+      hint: 'It may have been moved or removed on the server. Pull down to refresh. If the server is yours, press Rescan on its dashboard.',
       technical: m
     }
   }

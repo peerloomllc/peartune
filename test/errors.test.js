@@ -48,6 +48,19 @@ test('recognised causes get an action, not a diagnosis', async () => {
   assert.ok(net.technical, '...but the original is still there under Details')
 })
 
+test('what a failed action can carry has words of its own', async () => {
+  const { friendlyError } = await load()
+  for (const m of ['offline', 'not connected', 'channel closed', 'client closed', 'no progress for 60000ms']) {
+    assert.match(friendlyError(m).title, /Can't reach your library/, m)
+  }
+  for (const m of ['short transcode download', 'incomplete download']) {
+    assert.match(friendlyError(m).title, /broke off/, m)
+  }
+  assert.match(friendlyError('ENOSPC: no space left on device').title, /no room left on this phone/)
+  assert.match(friendlyError('access removed by the owner').title, /stopped this device's access/)
+  assert.equal(friendlyError('Home Assistant did not respond').title, 'Home Assistant did not respond.')
+})
+
 test('a message we already wrote for a human passes through as-is', async () => {
   const { friendlyError } = await load()
   const human = 'That pairing code has expired. Show a fresh one on your server and try again.'
@@ -118,5 +131,5 @@ test('a failed dial reads as a network problem, not as an app bug', async () => 
   const r = friendlyError('could not reach the host')
   assert.equal(r.kind, 'known', 'not a bug report - the network is the story')
   assert.match(r.title, /Can't reach your library/)
-  assert.ok(r.hint.includes('network'), 'and it says what to check')
+  assert.ok(r.hint.includes('internet connection'), 'and it says what to check')
 })

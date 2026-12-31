@@ -72,7 +72,8 @@ export function BooksPanel ({ state, refresh }) {
   const remove = async () => {
     setBusy('remove')
     try {
-      await api('/api/books/remove', {})
+      const r = await api('/api/books/remove', {})
+      if (r.error) return notify('Could not remove Audiobookshelf', r.error)
       setDirty(false); setApiKey(''); setPassword(''); setUrl(''); setUsername('')
       await refresh()
       notify('Audiobooks removed', 'Audiobookshelf is no longer part of the library. The music source is unchanged.')
