@@ -86,6 +86,16 @@
         ]
       }
     ],
+    "extraResources": [
+      {
+        "from": "../THIRD-PARTY.md",
+        "to": "THIRD-PARTY.md"
+      },
+      {
+        "from": "../licenses",
+        "to": "licenses"
+      }
+    ],
     "mac": {
       "category": "public.app-category.music",
       "target": [

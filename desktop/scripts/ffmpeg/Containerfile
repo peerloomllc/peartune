@@ -9,4 +9,5 @@ FROM docker.io/library/debian:bookworm
 RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends \
       build-essential curl xz-utils nasm pkg-config file mingw-w64 ca-certificates \
+      gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
  && rm -rf /var/lib/apt/lists/*

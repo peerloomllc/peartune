@@ -37,8 +37,8 @@ cd "$W"
 echo ">>> lame ($ARCH)"
 tar -xzf "$SRC/lame-3.100.tar.gz"
 cd lame-3.100
-sed -i '' '/lame_init_old/d' include/libmp3lame.sym
-./configure --prefix="$PREFIX" --disable-shared --enable-static \
+# Our own CFLAGS replace the usual -O2, so name it. Same for opus below.
+CFLAGS="$CFLAGS -O2" ./configure --prefix="$PREFIX" --disable-shared --enable-static \
   --disable-frontend --disable-decoder --disable-analyzer-hooks $HOSTFLAG >/dev/null
 make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null
 cd "$W"
@@ -46,7 +46,7 @@ cd "$W"
 echo ">>> opus ($ARCH)"
 tar -xzf "$SRC/opus-1.5.2.tar.gz"
 cd opus-1.5.2
-./configure --prefix="$PREFIX" --disable-shared --enable-static \
+CFLAGS="$CFLAGS -O2" ./configure --prefix="$PREFIX" --disable-shared --enable-static \
   --disable-doc --disable-extra-programs $HOSTFLAG >/dev/null
 make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null
 cd "$W"
