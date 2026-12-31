@@ -59,7 +59,10 @@ UNIT_DIR="$TARGET_HOME/.config/systemd/user"
 # so dpkg leaves it alone.
 echo "$TARGET_USER" > "$INSTALL_ROOT/.install-user" 2>/dev/null || true
 
-install -d -o "$TARGET_USER" -g "$TARGET_USER" "$UNIT_DIR"
+# A new account has no ~/.config. All three folders must belong to the user: with a root-owned
+# ~/.config the host cannot save anything and never starts.
+mkdir -p "$UNIT_DIR"
+chown -h "$TARGET_USER:$TARGET_USER" "$TARGET_HOME/.config" "$TARGET_HOME/.config/systemd" "$UNIT_DIR"
 sed "s|__EXEC__|$BIN $HOST_ENTRY|g" "$UNIT_SRC" > "$UNIT_DIR/$UNIT_NAME"
 chmod 0644 "$UNIT_DIR/$UNIT_NAME"
 chown "$TARGET_USER:$TARGET_USER" "$UNIT_DIR/$UNIT_NAME"
