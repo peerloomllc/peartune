@@ -555,6 +555,7 @@ test('a password that was not entered is its own answer', async () => {
   })
   await assert.rejects(() => run(126), (e) => e.code === 'NO_PASSWORD')
   await assert.rejects(() => run(127), (e) => e.code === 'NO_PASSWORD')
+  await assert.rejects(() => run('ENOENT'), (e) => e.code === 'NO_PASSWORD', 'pkexec is not installed')
   await assert.rejects(() => run(1), (e) => e.code === 1)
 })
 

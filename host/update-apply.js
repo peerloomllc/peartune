@@ -373,8 +373,9 @@ const APPLIERS = {
       await exec(['pkexec', helper, file, digest, user || os.userInfo().username, ''])
     } catch (e) {
       // pkexec's own codes: 126 is a cancelled password window, 127 is a wrong password
-      // or no screen to ask on. Any other code comes from the helper.
-      if (e.code === 126 || e.code === 127) throw new NoPasswordError()
+      // or no screen to ask on. ENOENT: pkexec is not installed. Any other code comes from
+      // the helper.
+      if (e.code === 126 || e.code === 127 || e.code === 'ENOENT') throw new NoPasswordError()
       throw e
     }
     // The helper restarts the unit itself, LAST, so the cgroup teardown cannot
