@@ -1416,6 +1416,18 @@ button.shead .caret.open { transform: rotate(90deg); }
 .sheet.notes h3 { margin: 1rem 0 .4rem; text-align: center; font-size: 1rem; color: var(--color-primary); }
 .sheet.notes ul { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .5rem; font-size: .9rem; line-height: 1.5; color: var(--color-text-secondary); }
 .sheet.notes b { color: var(--color-text-primary); }
+/* Open source licenses: one row per license, its texts under it. */
+.license { border-top: 1px solid var(--color-border); }
+.license > button {
+  width: 100%; background: none; border: none; border-radius: 0; padding: .8rem 0;
+  display: flex; align-items: center; gap: .6rem;
+  color: var(--color-text-secondary); font-size: .9rem; font-weight: 400;
+}
+.license .name { flex: 1; text-align: left; color: var(--color-text-primary); }
+.license .caret { transition: transform .3s; flex: none; color: var(--color-text-muted); }
+.license .caret.open { transform: rotate(90deg); }
+.license .text { padding-bottom: 1.2rem; font-size: .8rem; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; color: var(--color-text-secondary); }
+.license .text b { display: block; margin-bottom: .5rem; font-weight: 500; }
 /* Down over the sheet's own bottom padding, or the list shows below OK. */
 .sheet.notes .acts {
   position: sticky; bottom: calc(-1.25rem - var(--pear-safe-bottom)); background: var(--color-surface-card);

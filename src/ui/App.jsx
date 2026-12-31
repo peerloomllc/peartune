@@ -25,6 +25,7 @@ import {
 } from '@phosphor-icons/react'
 import { call, on, haptic } from './bridge'
 import { Sheet, Popup, closeTop } from './Popup'
+import { Licenses } from './Licenses'
 import { HomeToPhone, MineIcon, FriendIcon, DemoIcon, ScanCode } from './SetupPictures'
 import { friendlyError, redact, reportUrl, reportMailto } from './errors.mjs'
 import { loadThemePref, applyThemePref, onSystemThemeChange } from './theme'
@@ -142,6 +143,7 @@ export default function App () {
   // be used. Only ever set on a device with NO library yet - a paired one pairs immediately.
   const [pendingLink, setPendingLink] = useState(null)
   const [donate, setDonate] = useState(false)
+  const [licenses, setLicenses] = useState(false)
   const [notes, setNotes] = useState(null) // the release notes to show after an update, or 'all' from About
   const [nudge, setNudge] = useState(false) // the after-two-weeks donation reminder
   const [reqComposer, setReqComposer] = useState(null) // music-request composer: { name } prefill, or null
@@ -1132,7 +1134,7 @@ export default function App () {
   navRef.current = { scanning, viewing, expanded, stack, tab, host: state.host, obPhase, obOwner, addingLibrary }
 
   const canBack = !!(
-    showNotes || scanning || donate || nudge || ownerTour || reqComposer || ownerPair || confirming || menu || viewing || problem ||
+    showNotes || scanning || donate || licenses || nudge || ownerTour || reqComposer || ownerPair || confirming || menu || viewing || problem ||
     display || addingTo || naming || relayAsk || relayOff || speakerOpen || speedOpen || bookmarksOpen || chaptersOpen || lyricsOpen || sleepOpen ||
     expanded ||
     stack.length || tab !== 'library' ||
@@ -3078,7 +3080,7 @@ export default function App () {
       />
     )
   } else if (tab === 'about') {
-    screen = <About onDonate={() => setDonate(true)} onNotes={() => setNotes('all')} deviceKey={state.deviceKeyZ32 || state.deviceKey} />
+    screen = <About onDonate={() => setDonate(true)} onNotes={() => setNotes('all')} onLicenses={() => setLicenses(true)} deviceKey={state.deviceKeyZ32 || state.deviceKey} />
   } else {
     screen = (
       <Library
@@ -3265,6 +3267,7 @@ export default function App () {
         />
       )}
       {donate && <DonationSheet onClose={() => setDonate(false)} />}
+      {licenses && <Licenses onClose={() => setLicenses(false)} />}
       {ownerPair && <OwnerPairSheet link={ownerPair.link} toast={toast} onClose={stopOwnerPair} />}
       {reqComposer && (
         <RequestComposer prefill={reqComposer.name} toast={toast} fail={fail}
@@ -7706,7 +7709,7 @@ function Settings ({ state, merged, themePref, onTheme, onUnpair, ident, onRefre
 
 // --- about -------------------------------------------------------------------
 
-function About ({ onDonate, onNotes, deviceKey }) {
+function About ({ onDonate, onNotes, onLicenses, deviceKey }) {
   const [open, setOpen] = useState(null)
   const toggle = (id) => { haptic('light'); setOpen(o => (o === id ? null : id)) }
   const [copied, setCopied] = useState(false)
@@ -7803,7 +7806,8 @@ function About ({ onDonate, onNotes, deviceKey }) {
       <Section id='oss' title='Open source' Icon={Code} open={open === 'oss'} onToggle={toggle}>
         <p>PearTune is open source under the MIT license. Read the code, file an issue, or contribute.</p>
         <div className='btnrow'>
-          <button onClick={() => openUrl(GITHUB_URL)}>View on GitHub ↗</button>
+          <button onClick={() => openUrl(GITHUB_URL)}>GitHub ↗</button>
+          <button onClick={() => { haptic('light'); onLicenses() }}>Licenses</button>
         </div>
       </Section>
 
