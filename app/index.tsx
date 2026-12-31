@@ -187,6 +187,10 @@ export default function App () {
   // position this file reports or persists is base + player position. 0 for direct
   // play and for any track entered normally, so nothing changes on the old paths.
   const baseOffsetMs = useRef(0)
+  // The address of the song whose source in the player starts at a jump (seekTo), and the
+  // player's clock on that source. See loadOwnSource.
+  const jumped = useRef<string | null>(null)
+  const jumpClock = useRef<number | null>(null)
   const seekSwap = useRef<{ busy: boolean, pending: number | null }>({ busy: false, pending: null })
   // One retry per death of a transcoded source (decideRecover). Reset by forward
   // progress or a track change, spent by a recovery attempt.
@@ -473,6 +477,7 @@ export default function App () {
           indexRef.current = i
           // A new item plays its own source from ITS zero - only a seek-swap sets this.
           baseOffsetMs.current = 0
+          if (urlsRef.current[i] === jumped.current) loadOwnSource()
           recoverRef.current.tries = 0
           recoverStall.current = { pos: -1, at: 0 }
           // The track we left: cleared if it played out, its last place kept if skipped.
@@ -515,6 +520,7 @@ export default function App () {
           }
         }
 
+        if (startedOver(s)) loadOwnSource()
         holdSong(s)
 
         // STARVATION. A drop is not a stop, so we kept the buffer playing - but a
@@ -726,6 +732,7 @@ export default function App () {
     refused.current.clear()
     held.current = false
     baseOffsetMs.current = 0
+    jumped.current = null
     p.seekToQueueIndex(startIndex)
     return p
   }
@@ -1375,6 +1382,7 @@ export default function App () {
   // step back one.
   function prev () {
     if (leaveHeldBy(-1)) return
+    if (baseOffsetMs.current) return loadOwnSource()
     manualNav.current = Date.now()
     px()?.skipToPrevious()
   }
@@ -1434,6 +1442,8 @@ export default function App () {
           // Base FIRST: the rebuild emits statuses immediately, and they must already
           // read as base + 0, not as a jump back to zero.
           baseOffsetMs.current = target
+          jumped.current = target ? urlsRef.current[at] : null
+          jumpClock.current = null
           px()?.swapQueueSources(urls.map((uri: string) => ({ uri })), at)
           if (wasPlaying || forcePlay) p.play()
           else p.pause()
@@ -1453,9 +1463,34 @@ export default function App () {
         return false
       }
     }
+    if (jumped.current) loadOwnSource()
     baseOffsetMs.current = 0
     p.seekTo(Math.max(0, target / 1000))
     return false
+  }
+
+  // A jump in a transcode leaves a source in the player that starts at the jump. When that song
+  // begins again, its own source goes back in, or it would start at the jump.
+  function loadOwnSource () {
+    const p = player.current
+    if (!p) return
+    const play = wantsToPlay(p.currentStatus)
+    jumped.current = null
+    baseOffsetMs.current = 0
+    px()?.swapQueueSources(urlsRef.current.map((uri: string) => ({ uri })), indexRef.current)
+    if (play) p.play()
+    else p.pause()
+  }
+
+  // Did the jumped song begin again without a new index (repeat one, Previous on the lock
+  // screen)? Then the player's clock ran back.
+  function startedOver (s: any) {
+    if (!jumped.current || urlsRef.current[indexRef.current] !== jumped.current) return false
+    const at = s.currentTime ?? 0
+    const last = jumpClock.current
+    // Right after a jump the old source can still report, so count from the new one's start.
+    if (last !== null || at < 1) jumpClock.current = at
+    return last !== null && at < last - 1
   }
 
   // iPhones: awake in the background only while something plays (app/worklet-sleep.js).
