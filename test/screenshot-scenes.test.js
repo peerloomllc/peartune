@@ -131,6 +131,8 @@ test('init hands back the scene view AND suppresses the owner tour', async () =>
     // The first-time-owner explainer is a modal, and scenes 4 and 5 are the owner screens it
     // would open over. It is gated on this flag.
     assert.equal(s.settings.ownerTourShown, true)
+    // The same for the "What's new" window, which opens over every screen after an update.
+    assert.ok(s.settings.whatsNewSeen)
   })
 })
 
