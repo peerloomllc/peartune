@@ -38,10 +38,12 @@ for avd in "${AVDS[@]}"; do
       dst="$dst_dir/$mode/$(basename "$src")"
       # Resize the capture to the frame's screen aperture, then draw it UNDER the
       # frame (DstOver) so the frame's bezel and rounded corners stay on top. The
-      # -7+6 offset is where the aperture sits in this particular frame PNG.
+      # -4+0 offset is where the aperture sits in this particular frame PNG. The clock is
+      # painted over: this frame's camera sits on top of it.
       magick "$FRAME" \
-        \( "$src" -resize 1080x -gravity center -crop 1080x2340+0+0 +repage \) \
-        -geometry -7+6 -compose DstOver -composite \
+        \( "$src" -resize 1080x -fill '#17140f' -draw 'rectangle 0,0 400,125' \
+           -gravity center -crop 1080x2340+0+0 +repage \) \
+        -geometry -4+0 -compose DstOver -composite \
         "$dst"
       echo "  framed $dst"
     done

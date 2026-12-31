@@ -116,6 +116,8 @@ const PAIR_LINK = 'pear://peartune/pair?v=1' +
 const LIB = { id: 'lib', name: 'My Umbrel Home' }
 const LIB2 = { id: 'lib2', name: 'Office Mac' }
 
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0'
+
 const TRACK_MS = 214000
 // Where the hero track sits in its own runtime. A third of the way in: far enough that the
 // progress bar and the elapsed time both read as PLAYING rather than as a track just tapped.
@@ -168,8 +170,9 @@ export function fixtureAnswer (scene, method, args) {
         // WHERE THE SCENE STARTS. `view` is the snapshot the app restores on every launch, so
         // handing one back here is what puts a scene on its own screen - no scene-aware routing
         // anywhere in the app. ownerTourShown matters as much: without it the first-time owner
-        // explainer would open over scenes 4 and 5, which are exactly the owner screens.
-        settings: { view: scene.restore || null, ownerTourShown: true },
+        // explainer would open over scenes 4 and 5, which are exactly the owner screens. The
+        // same goes for "What's new", which would cover the lower half of every scene.
+        settings: { view: scene.restore || null, ownerTourShown: true, whatsNewSeen: APP_VERSION },
         stats: { albums: albums.length, artists: new Set(fx.albums.map((a) => a.artist)).size }
       }
     case 'albums': {

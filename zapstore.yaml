@@ -62,13 +62,14 @@ license: MIT
 website: https://peerloomllc.com/peartune/
 
 images:
+  - metadata/store/android/scene-1.webp
   - metadata/store/android/scene-2.webp
   - metadata/store/android/scene-3.webp
   - metadata/store/android/scene-4.webp
   - metadata/store/android/scene-5.webp
   - metadata/store/android/scene-6.webp
 
-# WHY THESE ARE COMMITTED WHEN NOTHING ELSE UNDER metadata/ IS, and why there are five.
+# WHY THESE ARE COMMITTED WHEN NOTHING ELSE UNDER metadata/ IS.
 #
 # The first Zapstore listing went up with no pictures at all. Not the release script and not a
 # missing credential: this file had no `images:` block, because the only screenshots that existed
@@ -77,13 +78,8 @@ images:
 # exactly what it was told.
 #
 # Fixed by INVENTING the library: scripts/make-screenshot-fixture.js draws 40 albums that belong
-# to nobody, deterministically, so anyone can regenerate exactly what shipped. These five are the
-# framed output, converted to WebP - 320 KB the whole set, against 15 MB of PNGs.
-#
-# FIVE, NOT SIX. Scene 1 is the full-screen player, and on a freshly wiped device it captures the
-# MINI player instead - the one frame whose entire subject is the artwork. Three attempted fixes
-# on 2026-08-12 did not change it and the cause is not yet understood; see TODO.md. Shipping the
-# five that are right beats holding the listing hostage to the sixth.
+# to nobody, deterministically, so anyone can regenerate exactly what shipped. These six are the
+# framed output, converted to WebP - 390 KB the whole set, against 15 MB of PNGs.
 #
 # Regenerate:
 #   node scripts/make-screenshot-fixture.js && ./scripts/android-screenshots.sh

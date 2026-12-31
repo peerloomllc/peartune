@@ -236,6 +236,11 @@ for avd in "${AVDS[@]}"; do
   wait $EMU_PID 2>/dev/null || true
 done
 
+# Frame BEFORE padding: a padded capture is too wide for the frame and leaves white bars.
+echo ""
+echo "==> Framing screenshots"
+ANDROID_SCREENSHOT_AVDS="$ANDROID_SCREENSHOT_AVDS" "$REPO_ROOT/scripts/frame-android-screenshots.sh"
+
 # ── Make them uploadable ────────────────────────────────────────────────────
 #
 # TWO THINGS PLAY REJECTS THAT LOOK PERFECTLY FINE ON SCREEN, both found 2026-07-31 with six
@@ -260,10 +265,6 @@ if command -v magick >/dev/null 2>&1; then
   magick identify -format '    %f  %wx%h  %[channels]\n' "$OUT_DIR"/*/*/*.png 2>/dev/null | grep -v _Framed | sort
   echo "    Play limits: each side 320-3840px, long side <= 2x short side, 24-bit PNG, no alpha."
 fi
-
-echo ""
-echo "==> Framing screenshots"
-ANDROID_SCREENSHOT_AVDS="$ANDROID_SCREENSHOT_AVDS" "$REPO_ROOT/scripts/frame-android-screenshots.sh"
 
 echo ""
 echo "==> Done. PNGs in $OUT_DIR"
