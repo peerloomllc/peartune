@@ -142,18 +142,14 @@ input {
 .problem .phint {
   font-size: .82rem; line-height: 1.45; color: var(--color-text-secondary); margin-top: .25rem;
 }
-.problem .pclose {
-  flex: none; background: none; border: 0; padding: .15rem; margin: -.15rem -.2rem 0 0;
-  color: var(--color-text-secondary); line-height: 0;
-}
 /* Text buttons, spaced like a sentence rather than a toolbar - these are offers,
    not the main action of the screen. */
-.problem .pacts { display: flex; flex-wrap: wrap; gap: 1rem; margin: .6rem 0 0 1.75rem; }
-.problem .plink {
+.pacts { display: flex; flex-wrap: wrap; gap: 1rem; margin: .6rem 0 0 1.75rem; }
+.plink {
   background: none; border: 0; padding: 0; font-size: .82rem; font-weight: 500;
   color: var(--color-primary); text-decoration: underline; text-underline-offset: 3px;
 }
-.problem .ptech {
+.ptech {
   margin: .55rem 0 0 1.75rem; padding: .55rem .6rem; border-radius: 8px;
   background: var(--color-surface-input); border: 1px solid var(--color-border);
   color: var(--color-text-secondary); font-size: .72rem; line-height: 1.5;
@@ -184,6 +180,13 @@ ul.tracks li .favbtn {
 }
 ul.tracks li .favbtn.on { opacity: 1; color: var(--color-primary); }
 ul.tracks li .favbtn:active { transform: scale(.85); }
+/* The three dots: the long-press menu for somebody who does not know the long press. */
+.morebtn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; min-height: 44px; padding: 0; border: 0; background: none;
+  color: var(--color-text-secondary); line-height: 0;
+}
+ul.tracks li .morebtn { margin: -.5rem -.7rem -.5rem -.35rem; }
 
 /* --- favorites: header heart + grouped view -------------------------------- */
 .headmeta { min-width: 0; }
@@ -828,8 +831,9 @@ button.grip {
 .cover.sm-cover {
   width: 42px; height: 42px; aspect-ratio: 1; flex: none; border-radius: 6px;
 }
-/* 18px tall so it is actually tappable, with a 3px line drawn inside it. The
-   scrub handler measures THIS element, so its box is the seek geometry. */
+/* Taller than its 3px line so a finger can hold it. useSeekBar measures THIS element,
+   so its box is the seek geometry. Two fingers zoom, one drags. */
+.bar, .rt-seek { touch-action: pinch-zoom; }
 .bar { position: relative; height: 18px; margin: .55rem 0 0; cursor: pointer; }
 .bar::before {
   content: ''; position: absolute; top: 50%; left: 0; right: 0; height: 3px;
@@ -839,6 +843,11 @@ button.grip {
   position: absolute; top: 50%; left: 0; height: 3px; transform: translateY(-50%);
   background: var(--color-primary); border-radius: 2px; max-width: 100%;
 }
+.bar .fill::after {
+  content: ''; position: absolute; top: 50%; right: -6px; width: 12px; height: 12px;
+  transform: translateY(-50%); border-radius: 50%; background: var(--color-primary);
+}
+.bar[aria-disabled=true] .fill::after { display: none; }
 .times {
   display: flex; justify-content: space-between; margin-top: -.15rem;
   font-variant-numeric: tabular-nums;
@@ -1362,9 +1371,28 @@ button.shead .caret.open { transform: rotate(90deg); }
 @keyframes pt-backdrop { from { background: rgba(0, 0, 0, 0); } to { background: rgba(0, 0, 0, .75); } }
 @keyframes pt-sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) {
-  .sheetwrap, .sheet { animation: none; }
+  .sheetwrap, .sheet, .popwrap { animation: none; }
 }
 .sheet h1 { font-size: 1.05rem; text-align: center; }
+.sheet:focus, .popup:focus { outline: none; }
+
+/* --- a question or a failure: a card in the middle, over any open sheet ---- */
+.popwrap {
+  position: fixed; inset: 0; z-index: 75; display: grid; place-items: center; padding: 1rem;
+  background: rgba(0, 0, 0, .6); animation: pt-backdrop .18s ease both;
+}
+.popup {
+  width: 100%; max-width: 360px; max-height: 100%; overflow-y: auto; text-align: center;
+  display: flex; flex-direction: column; gap: .9rem; padding: 1.1rem 1rem 1rem;
+  background: var(--color-surface-card); border: 1px solid var(--color-border); border-radius: 16px;
+}
+.popup h1 { margin: 0; font-size: 1.05rem; }
+.popbody { display: flex; flex-direction: column; gap: .6rem; }
+.popup p { margin: 0; font-size: .9rem; line-height: 1.5; color: var(--color-text-secondary); }
+.popup .btnrow { margin: 0; }
+.popup .btnrow button { flex: 1 1 0; min-height: 44px; }
+.popup .pacts { justify-content: center; margin: 0; }
+.popup .ptech { margin: 0; text-align: left; }
 .sheet > p { text-align: center; margin: .25rem 0 1rem; }
 .sheet h2 { margin: 1.2rem 0 0; }
 /* What's new: the list scrolls, OK stays in view. */

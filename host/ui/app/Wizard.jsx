@@ -15,6 +15,7 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { CheckCircle, MusicNotes, Broadcast, Tag, Lock, CaretLeft, Sun, Moon } from '@phosphor-icons/react'
 import { api } from './api'
+import { notify } from './ui'
 import { SourcePanel } from './SourcePanel'
 import { PairFlow } from './Pair'
 import { PasswordSection } from './Maintenance'
@@ -85,7 +86,7 @@ export default function SetupWizard ({ state, refresh, toast, isDark, onTheme, o
   const card = (s) => (
     <div className='panel wizcard'>
       {s === 'welcome' && <Welcome hasPassword={steps.includes('password')} />}
-      {s === 'name' && <NameStep state={state} refresh={refresh} toast={toast} onNext={next} />}
+      {s === 'name' && <NameStep state={state} refresh={refresh} onNext={next} />}
       {s === 'source' && <SourceStep state={state} refresh={refresh} toast={toast} />}
       {s === 'password' && <PasswordStep state={state} refresh={refresh} toast={toast} />}
       {s === 'pair' && <PairStep onNext={next} toast={toast} />}
@@ -209,7 +210,7 @@ function Welcome ({ hasPassword }) {
   )
 }
 
-function NameStep ({ state, refresh, toast, onNext }) {
+function NameStep ({ state, refresh, onNext }) {
   const [name, setName] = useState(state.libraryName || '')
   const [busy, setBusy] = useState(false)
   const clean = name.trim()
@@ -220,7 +221,7 @@ function NameStep ({ state, refresh, toast, onNext }) {
     setBusy(true)
     const r = await api('/api/library', { name: clean })
     setBusy(false)
-    if (!r.ok) return toast('Failed: ' + (r.error || 'could not rename the library'), true)
+    if (!r.ok) return notify('Could not rename the library', r.error)
     await refresh()
     onNext()
   }

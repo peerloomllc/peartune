@@ -5,7 +5,7 @@
 
 import { useState } from 'react'
 import { api } from './api'
-import { Modal, askConfirm } from './ui'
+import { Modal, askConfirm, notify } from './ui'
 
 export function MaintenanceModal ({ state, onClose, onSaved, toast }) {
   return (
@@ -46,7 +46,7 @@ export function PasswordSection ({ state, onSaved, toast, heading = 'Dashboard p
     return (
       <section className='maint-section'>
         {heading && <h4>{heading}</h4>}
-        <p className='hint'>Set by your platform (the <code>PEARTUNE_PASSWORD</code> environment variable). Change it there — a change here would be overwritten on the next restart.</p>
+        <p className='hint'>Set by your platform (the <code>PEARTUNE_PASSWORD</code> environment variable). Change it there. A change here would be overwritten at the next restart.</p>
       </section>
     )
   }
@@ -56,7 +56,7 @@ export function PasswordSection ({ state, onSaved, toast, heading = 'Dashboard p
     setBusy(true)
     const r = await api('/api/password', { next: next.trim() })
     setBusy(false)
-    if (!r.ok) return toast('Failed: ' + (r.error || 'could not change the password'), true)
+    if (!r.ok) return notify('Could not change the password', r.error)
     setNext('')
     onSaved()
     toast('Dashboard password changed.')
@@ -92,14 +92,14 @@ function SignOutOthers ({ toast }) {
     setBusy(true)
     const r = await api('/api/sessions/logout-others', {})
     setBusy(false)
-    if (!r.ok) return toast('Failed: ' + (r.error || 'could not sign the others out'), true)
+    if (!r.ok) return notify('Could not sign out the other browsers', r.error)
     toast(r.dropped
       ? `Signed out ${r.dropped} other browser${r.dropped === 1 ? '' : 's'}.`
       : 'No other browser was signed in.')
   }
   return (
     <>
-      <p className='hint' style={{ marginTop: 12 }}>Changing the password above does not sign out a browser that is already in — sessions last a week. This does.</p>
+      <p className='hint' style={{ marginTop: 12 }}>A new password does not sign out browsers that are already signed in. They stay signed in for up to a week. This button signs them out.</p>
       <button className='block ghost' onClick={go} disabled={busy}>{busy ? 'Signing out…' : 'Sign out every other browser'}</button>
     </>
   )
@@ -115,7 +115,7 @@ export function LibraryNameSection ({ state, onSaved, toast }) {
     setBusy(true)
     const r = await api('/api/library', { name: clean })
     setBusy(false)
-    if (!r.ok) return toast('Failed: ' + (r.error || 'could not rename the library'), true)
+    if (!r.ok) return notify('Could not rename the library', r.error)
     onSaved()
     toast('Library renamed.')
   }

@@ -19,7 +19,7 @@
 const fsp = require('fs/promises')
 const path = require('path')
 
-const { AUDIO_EXT, visibleMounts, unreadable } = require('./adapters/folder')
+const { AUDIO_EXT, visibleMounts, unreadable, inContainer, notThere } = require('./adapters/folder')
 const { entryKind } = require('./dirent')
 
 // Bounded, because a browse click must never turn into a walk of a 4TB disk. Both
@@ -60,9 +60,21 @@ async function hasAudio (dir, budget = { entries: PROBE_MAX_ENTRIES }, depth = 0
   return false
 }
 
+async function listDrives () {
+  const all = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => l + ':\\')
+  const there = await Promise.all(all.map(d => fsp.stat(d).then(() => true, () => false)))
+  return all.filter((d, i) => there[i])
+}
+
 // One level of the tree, with a "has music" flag on each child so the operator can
 // see which branch is theirs without opening every one.
-async function browse (target = '/') {
+async function browse (target = '/', { windows = process.platform === 'win32', drives = listDrives } = {}) {
+  // Windows has no folder above its drives, so "/" is the list of them.
+  if (windows && (target || '/') === '/') {
+    const dirs = []
+    for (const d of await drives()) dirs.push({ name: d, path: d, music: await hasAudio(d) })
+    return { path: '/', name: 'This computer', parent: null, here: 0, dirs, mounts: [] }
+  }
   const dir = path.resolve(target || '/')
 
   let st
@@ -70,7 +82,7 @@ async function browse (target = '/') {
     st = await fsp.stat(dir)
   } catch (err) {
     if (err.code === 'EACCES' || err.code === 'EPERM') throw new Error(unreadable(dir))
-    const e = new Error(`${dir} does not exist inside the PearTune container.`)
+    const e = new Error(inContainer() ? `${dir} does not exist inside the PearTune container.` : notThere(dir))
     e.code = 'ENOENT'
     throw e
   }
@@ -99,7 +111,7 @@ async function browse (target = '/') {
 
   return {
     path: dir,
-    parent: dir === '/' ? null : path.dirname(dir),
+    parent: path.dirname(dir) !== dir ? path.dirname(dir) : windows ? '/' : null,
     // Audio sitting directly in this directory, which is what makes "Use this
     // folder" meaningful when you are already standing in the album.
     here: entries.filter(e => kinds.get(e.name) === 'file' && isAudio(e.name)).length,

@@ -61,13 +61,13 @@ export function SpeakersPanel ({ toast }) {
       const body = { enabled: cfg.enabled, baseUrl: cfg.baseUrl, ledStyle: cfg.ledStyle, haConfigDir: cfg.haConfigDir, castAddress: cfg.castAddress }
       if (token) body.token = token
       const r = await api('/api/speakers', body)
-      if (!r.ok) return notify('Could not save', r.error || 'unknown error')
+      if (!r.ok) return notify('Could not save', r.error)
       setToken('')
       setDirty(false)
       await load(true)
       if (toast) toast('Speakers saved')
     } catch (e) {
-      notify('Could not save', e?.message || 'network error')
+      notify('Could not save', e?.message)
     } finally {
       setBusy(null)
     }
@@ -118,12 +118,12 @@ export function SpeakersPanel ({ toast }) {
     try {
       // Send the YAML the operator is looking at, so what lands on disk is what was shown.
       const r = await api('/api/speakers/ha-config', { yaml: haYaml, include: PACKAGE_INCLUDE })
-      if (!r.ok) return notify('Could not write it', r.error || 'unknown error')
+      if (!r.ok) return notify('Could not write it', r.error)
       notify('Home Assistant is set up',
         (r.addedInclude ? 'Wrote the file and added the packages line to configuration.yaml. ' : 'Wrote the file. ') +
         'Restart Home Assistant, then say "Okay Nabu, put on Led Zeppelin".')
     } catch (e) {
-      notify('Could not write it', e?.message || 'network error')
+      notify('Could not write it', e?.message)
     } finally {
       setBusy(null)
     }
@@ -133,12 +133,12 @@ export function SpeakersPanel ({ toast }) {
     setBusy('voice')
     try {
       const r = await api('/api/speakers/voice', { enabled: true, entityId: cfg.voiceEntityId || '' })
-      if (!r.ok) return notify('Could not turn on voice control', r.error || 'unknown error')
+      if (!r.ok) return notify('Could not turn on voice control', r.error)
       setVoiceToken(r.voiceToken || '')
       if (r.port) setCastPort(r.port)
       await load(true)
     } catch (e) {
-      notify('Could not turn on voice control', e?.message || 'network error')
+      notify('Could not turn on voice control', e?.message)
     } finally {
       setBusy(null)
     }
@@ -148,12 +148,12 @@ export function SpeakersPanel ({ toast }) {
     setBusy('voice')
     try {
       const r = await api('/api/speakers/voice', { enabled: false })
-      if (!r.ok) return notify('Could not turn it off', r.error || 'unknown error')
+      if (!r.ok) return notify('Could not turn it off', r.error)
       setVoiceToken('')
       await load(true)
       if (toast) toast('Voice control off')
     } catch (e) {
-      notify('Could not turn it off', e?.message || 'network error')
+      notify('Could not turn it off', e?.message)
     } finally {
       setBusy(null)
     }
@@ -168,11 +168,11 @@ export function SpeakersPanel ({ toast }) {
     setBusy('test')
     try {
       const r = await api('/api/speakers/test', {})
-      if (!r.ok) return notify('Could not reach Home Assistant', r.error || 'unknown error')
+      if (!r.ok) return notify('Could not reach Home Assistant', r.error)
       notify('Home Assistant is reachable', `Found ${r.speakers} speaker${r.speakers === 1 ? '' : 's'}.`)
       await load()
     } catch (e) {
-      notify('Could not reach Home Assistant', e?.message || 'network error')
+      notify('Could not reach Home Assistant', e?.message)
     } finally {
       setBusy(null)
     }

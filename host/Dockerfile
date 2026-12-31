@@ -107,7 +107,8 @@ COPY peartune/licenses/ ./licenses/
 # behind the Umbrel login, which is why the dashboard has no auth of its own
 # (same posture as the PearCircle seeder). Outside a proxy, do NOT expose this
 # port to a LAN: it is a revoke button and a pairing QR.
-ENV PEARTUNE_HTTP_HOST=0.0.0.0 \
+ENV PEARTUNE_CONTAINER=1 \
+    PEARTUNE_HTTP_HOST=0.0.0.0 \
     PEARTUNE_HTTP_PORT=8741 \
     PEARTUNE_DATA=/data \
     PEARTUNE_MUSIC=/music \

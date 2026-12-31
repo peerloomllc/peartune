@@ -316,7 +316,9 @@ test('streaming: whole file, and a range for seeking', async () => {
 // dashboard and got zero tracks. Correctly - that path does not exist inside the
 // container - but "0 tracks" is indistinguishable from an empty library, so it looks
 // like PearTune is broken rather than like the path is wrong.
-test('a folder that does not exist THROWS, and says what the container can see', async () => {
+test('a folder that does not exist THROWS, and says what the container can see', async (t) => {
+  process.env.PEARTUNE_CONTAINER = '1'
+  t.after(() => { delete process.env.PEARTUNE_CONTAINER })
   const a = new FolderAdapter({ root: '/definitely/not/mounted', libraryId: LIB })
   await assert.rejects(a.scan(), (e) => {
     assert.match(e.message, /does not exist inside the PearTune container/)

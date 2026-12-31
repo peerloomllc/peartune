@@ -56,6 +56,7 @@ const PAGE_HEADERS = {
 }
 const { createAuth, requireSafeBind, PASSWORD_FILE } = require('./auth')
 const { browse } = require('../browse')
+const { inContainer } = require('../adapters/folder')
 const { detectSources } = require('../detect')
 const { castHostIsFixed } = require('../cast')
 const { addresses } = require('../lan-address')
@@ -270,6 +271,9 @@ async function startDashboard ({ host, bind = '127.0.0.1', port = 8741, password
           // proxies: no). The People page offers the control only when true.
           canNarrow: !!(host.adapter && host.adapter.canNarrow),
           sourceError: host.sourceError || null,
+          // How the folder step names and shows folders.
+          container: inContainer(),
+          platform: process.platform,
           libraryName: host.libraryName,
           libraryId: host.libraryId,
           hostKey: z32.encode(host.publicKey),

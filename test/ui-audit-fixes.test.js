@@ -28,9 +28,9 @@ test('SourcePanel controls password and apiKey inputs and clears busy in finally
   assert.match(PAIR, /finally \{\s*setBusy\(false\)\s*\}/)
 })
 
-test('App.jsx uses toast() instead of raw setNote(string) on failed favorite toggle', () => {
+test('a favorite that could not be saved is told in a pop-up', () => {
   assert.doesNotMatch(APP, /setNote\(favSupported/)
-  assert.match(APP, /toast\(favSupported \? 'Could not update favorite' : 'Favorites need a server update', true\)/)
+  assert.match(APP, /fail\('Could not save the favorite', favSupported \? e\.message : /)
 })
 
 test('App.jsx syncs cellular and useRelay toggles back to state.settings', () => {
@@ -54,11 +54,11 @@ test('App.jsx guards loadAlbums, runSearch and loadOwnerDevices with sequence co
   assert.match(APP, /const ownerDevSeq = useRef\(0\)/)
 })
 
-test('App.jsx handles Android Back for bottom sheets, refresh on genres and guarded moreBooks', () => {
+test('Android Back closes the window on top first, and every window is one it knows', () => {
   const backBlock = APP.slice(APP.indexOf('const navRef = useRef({})'), APP.indexOf('const navRef = useRef({})') + 2600)
-  for (const name of ['display', 'addingTo', 'naming', 'relayAsk', 'speakerOpen', 'speedOpen', 'bookmarksOpen', 'chaptersOpen', 'lyricsOpen', 'sleepOpen']) {
-    assert.match(backBlock, new RegExp(`if \\(n\\.${name}\\)`), `expected Back handler for ${name}`)
-  }
+  assert.match(backBlock, /closeTop\(\)/)
+  // A sheet or a card made by hand would not be on that list.
+  assert.doesNotMatch(APP, /className='(sheetwrap|popwrap)'/)
   assert.match(APP, /if \(browse === 'genres'\) return showGenres\(true\)/)
   assert.match(APP, /const moreBooksBusy = useRef\(false\)/)
 })
