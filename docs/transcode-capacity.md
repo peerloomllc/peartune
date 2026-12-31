@@ -21,8 +21,11 @@ what's the limit — CPU, memory, or bandwidth?"
   event loop** (low hundreds), **(3) memory** (only with a heavy ffmpeg build).
 - The single biggest variable is the **ffmpeg build**, not the hardware: a modern static
   ffmpeg was ~3.7× faster and ~3.4× leaner in RAM than the distro build on the *same* CPU.
-  PearTune's host image bundles a per-arch **static** ffmpeg (see DECISIONS 2026-07-14 ffmpeg
-  spike), i.e. the fast path — so the optimistic numbers here are the relevant ones.
+  PearTune's host image bundles its own per-arch **static** ffmpeg (`desktop/scripts/ffmpeg`),
+  i.e. the fast path — so the optimistic numbers here are the relevant ones. They were
+  measured with the static 7.0.2 the image had before. Side by side on one machine, a
+  4-minute FLAC to mp3@128 takes 1.31 s with that one and 1.28 s with ours, to Opus 5.1 s
+  and 1.2 s.
 - Nothing in the code imposes a cap: no `maxConnections`, no per-device connection limit, no
   stream/rate limit. Under overload the failure mode is **degradation** (stutter), not refusal.
 

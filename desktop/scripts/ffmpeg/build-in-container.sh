@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the bundled ffmpeg for one target INSIDE the build container.
-# Not run directly - build.sh drives it.  $1 = linux-x64 | win32-x64
+# Not run directly - build.sh drives it.  $1 = linux-x64 | linux-arm64 | win32-x64
 #
 # AUDIO ONLY, and enumerated rather than trimmed down from the default. PearTune is a
 # music app: it never touches a video codec, and the ready-made general-purpose LGPL
@@ -21,6 +21,7 @@ mkdir -p "$OUT" "$PREFIX"
 
 case "$TARGET" in
   linux-x64) CROSS=(); HOST=""; EXE="" ;;
+  linux-arm64) CROSS=(--host=aarch64-linux-gnu); HOST="aarch64-linux-gnu"; EXE="" ;;
   win32-x64)
     CROSS=(--host=x86_64-w64-mingw32); HOST="x86_64-w64-mingw32"; EXE=".exe"
     # Debian's gcc turns on _FORTIFY_SOURCE by default, which makes opus emit calls to
@@ -38,9 +39,8 @@ cd /tmp && rm -rf build && mkdir build && cd build
 echo ">>> lame"
 tar -xzf $SRC/lame-3.100.tar.gz
 cd lame-3.100
-# lame 3.100 ships a broken symbol export for this one; every distro patches it.
-sed -i '/lame_init_old/d' include/libmp3lame.sym
-./configure --prefix=$PREFIX --disable-shared --enable-static \
+# lame's configure adds no optimisation of its own: without this an MP3 takes 4 times as long.
+CFLAGS="-O2" ./configure --prefix=$PREFIX --disable-shared --enable-static \
   --disable-frontend --disable-decoder --disable-analyzer-hooks \
   "${CROSS[@]}" >/dev/null
 make -j"$(nproc)" >/dev/null && make install >/dev/null
@@ -85,6 +85,8 @@ if [ "$TARGET" = "linux-x64" ]; then
   # Fully static: the binary must run on whatever distro the user installed the
   # .deb or AppImage on, not just on the one it was built in.
   FF_FLAGS+=(--extra-ldflags=-static)
+elif [ "$TARGET" = "linux-arm64" ]; then
+  FF_FLAGS+=(--cross-prefix=${HOST}- --arch=aarch64 --target-os=linux --extra-ldflags=-static --pkg-config=pkg-config)
 else
   # --pkg-config is spelled out because a cross build otherwise looks for
   # x86_64-w64-mingw32-pkg-config, which no Debian package provides. ffmpeg then

@@ -97,3 +97,27 @@ test('a binary is staged for every desktop platform that ships an installer', ()
     assert.ok(staged.includes(need), `nothing staged for ${need}`)
   }
 })
+
+test('the server image takes our own ffmpeg, for both of its architectures', () => {
+  const df = code('host/Dockerfile')
+  assert.match(df, /COPY peartune\/ffmpeg\/\$\{TARGETARCH\}\/ffmpeg \/usr\/local\/bin\/ffmpeg/)
+  assert.ok(!/johnvansickle/.test(df), 'the image downloads a ready-made GPL ffmpeg again')
+  const sh = code('host/build-image.sh')
+  assert.match(sh, /linux-x64:amd64 linux-arm64:arm64/, 'build-image.sh stages one binary per architecture')
+})
+
+test('the licence texts of ffmpeg ship with every installer and the server image', () => {
+  const pkg = JSON.parse(read('desktop/package.json'))
+  const shipped = (pkg.build.extraResources || []).map((r) => r.to)
+  assert.ok(shipped.includes('licenses') && shipped.includes('THIRD-PARTY.md'), 'every installer carries both')
+  assert.match(code('host/Dockerfile'), /COPY peartune\/licenses\/ \.\/licenses\//)
+
+  // The versions people are told about are the versions that get built.
+  const env = read('desktop/scripts/ffmpeg/sources.env')
+  const notice = read('THIRD-PARTY.md')
+  for (const [name, file] of [['FFMPEG', 'ffmpeg-LGPL-2.1.txt'], ['LAME', 'lame-LGPL-2.0.txt'], ['OPUS', 'opus-BSD-3-Clause.txt']]) {
+    const version = env.match(new RegExp(`^${name}_VER=(.+)$`, 'm'))[1]
+    assert.ok(notice.includes(`| ${version} |`), `THIRD-PARTY.md does not name ${name} ${version}`)
+    assert.ok(read(`licenses/ffmpeg/${file}`).length > 1000)
+  }
+})

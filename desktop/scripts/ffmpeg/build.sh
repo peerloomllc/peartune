@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build the ffmpeg binaries that ship inside the PearTune desktop installers.
+# Build the ffmpeg binaries that ship inside the PearTune desktop installers and the
+# server image (linux-x64 and linux-arm64).
 #
 # WHY THE DESKTOP NEEDS ITS OWN. The container image has carried a static ffmpeg since
 # 0.2.45 (host/Dockerfile), but a desktop install never got one: nothing in
@@ -19,7 +20,7 @@
 # between releases. The release build REFUSES to package without them rather than
 # quietly shipping the bug back.
 #
-# Usage: desktop/scripts/ffmpeg/build.sh [all|linux|windows|macos]     (default: all)
+# Usage: desktop/scripts/ffmpeg/build.sh [all|linux|linux-arm64|windows|macos]     (default: all)
 #
 # Needs podman for linux+windows (rootless, no sudo) and ssh to the Mac for macos.
 set -euo pipefail
@@ -28,7 +29,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 DESKTOP="$(cd "$HERE/../.." && pwd)"
 DEST="$DESKTOP/vendor/ffmpeg"
 CACHE="${FFMPEG_SRC_CACHE:-$HOME/.cache/peartune-ffmpeg-src}"
-IMAGE=peartune-ffbuild:1
+IMAGE=peartune-ffbuild:2
 MAC="${MAC_MINI_HOST:-Tims-Mac-mini.local}"
 PICK="${1:-all}"
 
@@ -63,7 +64,7 @@ image () {
   fi
 }
 
-container_target () { # linux-x64 | win32-x64
+container_target () { # linux-x64 | linux-arm64 | win32-x64
   image
   mkdir -p "$DEST"
   podman run --rm \
@@ -91,11 +92,12 @@ macos_target () {
 
 sources
 case "$PICK" in
-  all)     container_target linux-x64; container_target win32-x64; macos_target ;;
+  all)     container_target linux-x64; container_target linux-arm64; container_target win32-x64; macos_target ;;
   linux)   container_target linux-x64 ;;
+  linux-arm64) container_target linux-arm64 ;;
   windows) container_target win32-x64 ;;
   macos)   macos_target ;;
-  *) echo "usage: $0 [all|linux|windows|macos]" >&2; exit 1 ;;
+  *) echo "usage: $0 [all|linux|linux-arm64|windows|macos]" >&2; exit 1 ;;
 esac
 
 echo ""

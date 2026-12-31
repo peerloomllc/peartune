@@ -36,6 +36,23 @@ CC0 waives all rights worldwide: no attribution is required, commercial use and 
 are permitted, and there is no condition that can be breached. The app credits the artist in
 its About tab anyway, as a courtesy rather than an obligation.
 
+## ffmpeg, LAME and Opus
+
+The server converts songs with ffmpeg, a separate program that comes with the desktop app and
+the server image. We build it from the unchanged source, for audio only
+([`desktop/scripts/ffmpeg`](desktop/scripts/ffmpeg)). To use another one, set `PEARTUNE_FFMPEG`.
+
+| Part | Version | Licence |
+| --- | --- | --- |
+| [ffmpeg](https://ffmpeg.org) | 7.1 | LGPL 2.1 or later |
+| [LAME](https://lame.sourceforge.io) | 3.100 | LGPL 2 or later |
+| [Opus](https://opus-codec.org) | 1.5.2 | BSD 3-Clause |
+| [GNU C Library](https://www.gnu.org/software/libc/), on Linux | 2.36 | LGPL 2.1 or later |
+| [MinGW-w64](https://www.mingw-w64.org), on Windows | 10.0 | ZPL 2.1 and similar |
+
+The licence texts are in [`licenses/ffmpeg`](licenses/ffmpeg), in every installer and in the
+image. The source packages are on [our releases page](https://github.com/peerloomllc/peartune/releases/tag/ffmpeg-7.1-source).
+
 ## What is *not* bundled
 
 **Your music.** PearTune plays a library that lives on a machine the listener runs, streamed

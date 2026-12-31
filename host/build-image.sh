@@ -31,10 +31,20 @@ fi
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/peartune" "$STAGE/peerloom-host"
-cp -r "$REPO/host" "$REPO/protocol" "$REPO/client" "$STAGE/peartune/"
+cp -r "$REPO/host" "$REPO/protocol" "$REPO/client" "$REPO/licenses" "$REPO/THIRD-PARTY.md" "$STAGE/peartune/"
 rm -rf "$STAGE/peartune/host/node_modules" "$STAGE/peartune/host/host-data" "$STAGE/peartune/host"/*.seed
 cp "$HOST_PKG/package.json" "$HOST_PKG/package-lock.json" "$STAGE/peerloom-host/"
 cp -r "$HOST_PKG/src" "$STAGE/peerloom-host/src"
+# The ffmpeg we build ourselves, under the names the Dockerfile picks by TARGETARCH.
+for pair in linux-x64:amd64 linux-arm64:arm64; do
+  FF="$REPO/desktop/vendor/ffmpeg/${pair%%:*}/ffmpeg"
+  if [ ! -x "$FF" ]; then
+    echo "no ffmpeg at $FF - run desktop/scripts/ffmpeg/build.sh first" >&2
+    exit 1
+  fi
+  mkdir -p "$STAGE/peartune/ffmpeg/${pair##*:}"
+  cp "$FF" "$STAGE/peartune/ffmpeg/${pair##*:}/ffmpeg"
+done
 echo "== staged build context in $STAGE (@peerloom/host at $(git -C "$HOST_PKG" rev-parse --short HEAD 2>/dev/null || echo unknown)) =="
 
 echo "== building $IMG (linux/amd64,linux/arm64) =="
