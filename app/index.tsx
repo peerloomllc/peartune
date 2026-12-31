@@ -35,6 +35,7 @@ const { reindexAfterMove, reindexAfterRemove, nextUpMoves } = require('./queue-i
 const { factorFor } = require('../protocol/gain')
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { decideStarve, decideRecover } = require('./starve')
+const { wantsToPlay, heldBack } = require('./refused')
 const { workletSleep } = require('./worklet-sleep')
 const { chapterEndAfter, crossedChapterEnd } = require('./chapter-sleep')
 const { resumeArgs, leftTrackArgs, saveDue } = require('./resume-save')
@@ -177,6 +178,10 @@ export default function App () {
   // variant), so a seek-swap always builds from clean sources and going back to a track
   // starts it from its beginning. (proposal 2026-08-16-seekable-transcodes, slice 2)
   const urlsRef = useRef<string[]>([])
+  // Songs of this queue the relay answer held back (app/refused.js), and whether playback
+  // waits at one of them.
+  const refused = useRef(new Map())
+  const held = useRef(false)
   // Where the current item's TRANSCODED source starts. A transcode requested with
   // ?t=<ms> begins mid-song, but the player counts its own bytes from zero - every
   // position this file reports or persists is base + player position. 0 for direct
@@ -457,7 +462,9 @@ export default function App () {
 
         // ExoPlayer owns the queue now, so IT decides when we crossed into the
         // next track. Trust its index rather than counting didJustFinish events.
-        const i = p.currentQueueIndex ?? indexRef.current
+        // An iPhone runs on through songs that fail, even while paused. At a held-back song only
+        // a person moves on (leaveHeld), so its index does not count there.
+        const i = Platform.OS === 'ios' && currentHeld() ? indexRef.current : (p.currentQueueIndex ?? indexRef.current)
         if (i !== indexRef.current) {
           const natural = !(manualNav.current && (Date.now() - manualNav.current) < 2500)
           manualNav.current = 0
@@ -476,6 +483,9 @@ export default function App () {
           announce(i)
           persistQueue(true) // a track advanced - save the new index right away
           topUp()
+          // Skipped away from a held-back song on the lock screen: the player has given up, so
+          // load the queue again.
+          if (held.current) { playRefused(); return }
 
           // AND SEND IT TO THE SPEAKER FROM HERE (proposal 2026-08-02-cast-control-lives-
           // in-the-shell). This used to be the UI's job, off the back of play:started - but
@@ -502,6 +512,8 @@ export default function App () {
             pushSleep(true)
           }
         }
+
+        holdSong(s)
 
         // STARVATION. A drop is not a stop, so we kept the buffer playing - but a
         // revoked device whose buffer runs dry (or a player that errors out to idle
@@ -638,7 +650,7 @@ export default function App () {
           // A seek-swapped source only holds the REMAINDER of the song, so its own
           // duration would read short - the UI's metadata fallback is the honest one.
           durationMs: baseOffsetMs.current ? null : (s.duration ? Math.round(s.duration * 1000) : null),
-          buffering: !!s.isBuffering,
+          buffering: !!s.isBuffering && !currentHeld(),
           index: indexRef.current,
           queueLength: queueRef.current.length,
           // The volume levelling actually in force (1 = untouched). Reported because
@@ -709,6 +721,8 @@ export default function App () {
 
     p.setQueueSources(urls.map((uri: string) => ({ uri })))
     urlsRef.current = urls.slice()
+    refused.current.clear()
+    held.current = false
     baseOffsetMs.current = 0
     p.seekToQueueIndex(startIndex)
     return p
@@ -898,13 +912,32 @@ export default function App () {
   async function playRefused () {
     const p = player.current
     if (!p || castMode.current || p.playing) return
-    // An iPhone does not report playWhenReady, but there a refused song is "waiting" and a
-    // paused one is "paused". Android calls both "paused".
-    const st: any = p.currentStatus
-    const paused = st?.playWhenReady === undefined ? st?.timeControlStatus === 'paused' : !st.playWhenReady
-    if (paused) return loadQueueOnPlayer(await call('loadQueueState'), false)
+    if (!held.current && !wantsToPlay(p.currentStatus)) return loadQueueOnPlayer(await call('loadQueueState'), false)
     return play({ queue: queueRef.current, index: indexRef.current, mix: mix.current })
   }
+
+  const currentHeld = () => heldBack(refused.current, urlsRef.current[indexRef.current])
+
+  // The relay answer holds the current song back. Say why, unless the question just did, and
+  // only to somebody who wants to hear it: a paused song also asks for its file when the app
+  // opens.
+  function holdSong (s: any) {
+    const song = currentHeld()
+    if (!song || castMode.current || held.current || s.playing || !wantsToPlay(s)) return
+    held.current = true
+    try { player.current?.pause() } catch {}
+    if (!song.asked) toWeb('play:refused', song)
+  }
+
+  // On from a held-back song. The player has given up, so load the queue again at the new place.
+  function leaveHeld (index: number) {
+    if (!currentHeld() || castMode.current || player.current?.playing) return false
+    play({ queue: queueRef.current, index: Math.min(Math.max(0, index), queueRef.current.length - 1), mix: mix.current })
+    return true
+  }
+  // Shuffled, any song will do: loading the queue again shuffles it anew.
+  const leaveHeldBy = (step: number) => leaveHeld(
+    shuffleRef.current ? Math.floor(Math.random() * queueRef.current.length) : indexRef.current + step)
 
   // Add to queue: append to what is ALREADY playing, without touching it.
   //
@@ -1101,6 +1134,12 @@ export default function App () {
     // directly and cannot be intercepted upstream. They do nothing during a cast, which is
     // a known gap rather than a good answer (TODO).
     if (castMode.current) return
+    if (!p.playing && currentHeld()) {
+      // The player gave this song up, so play() alone does nothing. Load it again.
+      persistQueue(true)
+      call('loadQueueState').then((saved: any) => loadQueueOnPlayer(saved, true)).catch(() => {})
+      return
+    }
     if (p.playing) p.pause()
     else p.play()
     // Flush the new play/pause state (and exact position) to the host session at once. A pause
@@ -1324,6 +1363,7 @@ export default function App () {
   // Delegated to ExoPlayer, so the lock-screen buttons and the in-app buttons go
   // down exactly the same path.
   function next () {
+    if (leaveHeldBy(1)) return
     manualNav.current = Date.now()
     px()?.skipToNext()
   }
@@ -1332,6 +1372,7 @@ export default function App () {
   // uses: restart the current track unless you are near its start, in which case
   // step back one.
   function prev () {
+    if (leaveHeldBy(-1)) return
     manualNav.current = Date.now()
     px()?.skipToPrevious()
   }
@@ -1822,6 +1863,12 @@ export default function App () {
             // change sends the new track to the speaker just above.
             else if (msg.event === 'speaker:ended') { if (castMode.current) px()?.skipToNext() }
             else if (msg.event === 'host:connected') dropped.current = false
+            else if (msg.event === 'relay:refused' || msg.event === 'relay:consent-needed') {
+              const asked = msg.event === 'relay:consent-needed'
+              refused.current.set(msg.data.trackId, { ...msg.data, asked })
+              if (player.current) holdSong(player.current.currentStatus)
+              if (!asked) continue
+            }
             else if (msg.event === 'play:rehost') {
               // MID-SONG FAILOVER, the half the shim cannot do (proposal 2026-07-27). The library
               // serving this track went away and another one HAS the track, but the two copies are
@@ -2076,7 +2123,7 @@ export default function App () {
       playIndex: () => {
         const i = Number(msg.args?.index) || 0
         const p = px()
-        if (!p) return
+        if (!p || leaveHeld(i)) return
         if (i !== indexRef.current) manualNav.current = Date.now()
         p.seekToQueueIndex(i)
         if (i === indexRef.current && !lockScreenActive.current) announce(i)

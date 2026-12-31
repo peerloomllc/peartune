@@ -19,6 +19,7 @@ const path = require('path')
 
 const { relayAudioDecision } = require('../protocol/relay')
 const hostList = require('../worklet/hosts')
+const { wantsToPlay, heldBack } = require('../app/refused')
 
 const ROOT = path.join(__dirname, '..')
 
@@ -200,13 +201,13 @@ test('a yes starts the refused song, and loads a paused one again', async () => 
   const shell = fs.readFileSync(path.join(ROOT, 'app/index.tsx'), 'utf8')
   const i = shell.indexOf('  async function playRefused () {')
   assert.notEqual(i, -1, 'no function playRefused in app/index.tsx - renamed?')
-  const src = shell.slice(i, shell.indexOf('\n  }\n', i) + 4).replace('const st: any =', 'const st =')
-  const after = async (player, cast = false) => {
+  const src = shell.slice(i, shell.indexOf('\n  }\n', i) + 4)
+  const after = async (player, cast = false, held = false) => {
     let did = 'nothing'
     const ref = (current) => ({ current })
-    await new Function('player', 'castMode', 'queueRef', 'indexRef', 'mix', 'call', 'play', 'loadQueueOnPlayer', src + '\nreturn playRefused()')(
+    await new Function('player', 'castMode', 'queueRef', 'indexRef', 'mix', 'call', 'play', 'loadQueueOnPlayer', 'wantsToPlay', 'held', src + '\nreturn playRefused()')(
       ref(player), ref(cast), ref([]), ref(0), ref(null), async () => ({ items: [] }),
-      () => { did = 'plays' }, (saved, start) => { did = start ? 'plays' : 'loaded, paused' })
+      () => { did = 'plays' }, (saved, start) => { did = start ? 'plays' : 'loaded, paused' }, wantsToPlay, ref(held))
     return did
   }
   const status = (s, playing = false) => ({ playing, currentStatus: s })
@@ -215,7 +216,102 @@ test('a yes starts the refused song, and loads a paused one again', async () => 
   assert.equal(await after(status({ playWhenReady: false, timeControlStatus: 'paused' })), 'loaded, paused', 'Android, paused')
   assert.equal(await after(status({ timeControlStatus: waiting })), 'plays', 'iPhone, refused')
   assert.equal(await after(status({ timeControlStatus: 'paused' })), 'loaded, paused', 'iPhone, paused')
+  assert.equal(await after(status({ playWhenReady: false, timeControlStatus: 'paused' }), false, true), 'plays', 'we paused it to hold it back')
   assert.equal(await after(status({ timeControlStatus: 'playing' }, true)), 'nothing', 'something else plays by now')
   assert.equal(await after(status({ playWhenReady: true }), true), 'nothing', 'casting to a speaker')
   assert.equal(await after(null), 'nothing', 'no player')
+})
+
+// --- after a "Not now" --------------------------------------------------------
+
+const cut = (file, start) => {
+  const src = fs.readFileSync(path.join(ROOT, file), 'utf8')
+  const i = src.indexOf(start)
+  assert.notEqual(i, -1, `no "${start}" in ${file} - renamed?`)
+  return src.slice(i, src.indexOf(start.startsWith(' ') ? '\n  }\n' : '\n}\n', i) + 4)
+}
+
+test('the gate says which song a standing no held back, and asks nothing', () => {
+  const gate = (consent) => {
+    const sent = []
+    const decision = new Function('defaultLibraryId', 'relayAudioDecision', 'libraryRelayed', 'relaySession', 'hostList', 'loadHostsFile', 'relayAsked', 'labelFor', 'emit',
+      cut('src/bare.js', 'function relayAudioGate') + '\nreturn relayAudioGate({ libraryId: "lib1", trackId: "song" })')(
+      'lib1', relayAudioDecision, () => true, new Map(), { relayAudioFor: () => consent },
+      () => ({ hosts: [{ libraryId: 'lib1', libraryName: 'Home' }] }), new Set(), (id, name) => name, (event, data) => sent.push([event, data]))
+    return { decision, sent }
+  }
+  const song = { libraryId: 'lib1', libraryName: 'Home', trackId: 'song' }
+  assert.deepEqual(gate('deny'), { decision: 'refuse', sent: [['relay:refused', song]] })
+  assert.deepEqual(gate('ask'), { decision: 'ask', sent: [['relay:consent-needed', song]] })
+  assert.deepEqual(gate('allow'), { decision: 'play', sent: [] })
+})
+
+test('a held-back song is paused and the screen hears why, but only when somebody wants to hear it', () => {
+  const src = cut('app/index.tsx', '  function holdSong (s: any) {').replace('(s: any)', '(s)')
+  const ref = (current) => ({ current })
+  const did = ({ status, playing = false, cast = false, song = true, asked = false, times = 1 }) => {
+    const out = []
+    const hold = new Function('currentHeld', 'castMode', 'held', 'player', 'toWeb', 'wantsToPlay', src + '\nreturn holdSong')(
+      () => song && { libraryName: 'Home', asked }, ref(cast), ref(false),
+      ref({ pause: () => out.push('pause') }), (event) => out.push(event), wantsToPlay)
+    for (let i = 0; i < times; i++) hold({ ...status, playing })
+    return out
+  }
+  const wants = { playWhenReady: true, timeControlStatus: 'paused' }
+  const paused = { playWhenReady: false, timeControlStatus: 'paused' }
+  assert.deepEqual(did({ status: wants, times: 3 }), ['pause', 'play:refused'], 'Android, once')
+  assert.deepEqual(did({ status: { timeControlStatus: 'waitingToPlayAtSpecifiedRate' } }), ['pause', 'play:refused'], 'iPhone')
+  assert.deepEqual(did({ status: wants, asked: true }), ['pause'], 'the question says it already')
+  assert.deepEqual(did({ status: paused }), [], 'a paused song when the app opens')
+  assert.deepEqual(did({ status: { timeControlStatus: 'paused' } }), [], 'the same on an iPhone')
+  assert.deepEqual(did({ status: wants, playing: true }), [], 'the next song is held back, this one plays')
+  assert.deepEqual(did({ status: wants, song: false }), [], 'another song is held back')
+  assert.deepEqual(did({ status: wants, cast: true }), [], 'casting to a speaker')
+})
+
+test('the page still hears the question, and nothing of a single refused request', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'app/index.tsx'), 'utf8')
+  assert.match(src, /if \(!asked\) continue/)
+})
+
+test('a held-back song is found by its address, in one library or several', () => {
+  const refused = new Map([['nd:12', 'yes']])
+  assert.equal(heldBack(refused, 'http://127.0.0.1:4000/t/nd:12'), 'yes')
+  assert.equal(heldBack(refused, 'http://127.0.0.1:4000/t/lib1/nd:12'), 'yes')
+  assert.equal(heldBack(refused, 'http://127.0.0.1:4000/t/lib1/nd:1'), null)
+  assert.equal(heldBack(refused, undefined), null)
+})
+
+test('Play loads a held-back song again, and pauses or plays any other', async () => {
+  const src = cut('app/index.tsx', '  function toggle () {').replace('(saved: any)', '(saved)')
+  const press = async ({ playing, held }) => {
+    const did = []
+    const player = { playing, play: () => did.push('play'), pause: () => did.push('pause') }
+    const ref = (current) => ({ current })
+    new Function('player', 'castMode', 'currentHeld', 'persistQueue', 'call', 'loadQueueOnPlayer', src + '\ntoggle()')(
+      ref(player), ref(false), () => held ? {} : null, () => {}, async () => ({}), (saved, start) => did.push(start ? 'load and play' : 'load'))
+    await new Promise((resolve) => setImmediate(resolve))
+    return did
+  }
+  assert.deepEqual(await press({ playing: false, held: true }), ['load and play'])
+  assert.deepEqual(await press({ playing: false, held: false }), ['play'])
+  assert.deepEqual(await press({ playing: true, held: true }), ['pause'], 'the buffer still plays')
+  assert.deepEqual(await press({ playing: true, held: false }), ['pause'])
+})
+
+test('Next, Previous and a tap in the queue load it again at the new song, only from a held-back one', () => {
+  const src = cut('app/index.tsx', '  function leaveHeld (index: number) {').replace('(index: number)', '(index)')
+  const leave = (index, { held = true, playing = false, cast = false } = {}) => {
+    let at = null
+    const ref = (current) => ({ current })
+    const left = new Function('currentHeld', 'castMode', 'player', 'queueRef', 'mix', 'play', src + '\nreturn leaveHeld')(
+      () => held ? {} : null, ref(cast), ref({ playing }), ref([1, 2, 3]), ref(null), (o) => { at = o.index })(index)
+    return left ? at : 'the player'
+  }
+  assert.equal(leave(1), 1)
+  assert.equal(leave(3), 2, 'after the last song')
+  assert.equal(leave(-1), 0, 'before the first')
+  assert.equal(leave(1, { held: false }), 'the player')
+  assert.equal(leave(1, { playing: true }), 'the player', 'the buffer still plays')
+  assert.equal(leave(1, { cast: true }), 'the player')
 })

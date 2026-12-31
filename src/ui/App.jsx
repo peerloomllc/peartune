@@ -165,6 +165,8 @@ export default function App () {
   // The pending relay-audio consent prompt, or null (proposal 2026-07-29). Set by the
   // worklet's relay:consent-needed event, cleared when answered or dismissed.
   const [relayAsk, setRelayAsk] = useState(null)
+  // { libraryId, libraryName }: a song did not play because its library's relay is turned off.
+  const [relayOff, setRelayOff] = useState(null)
   const [menu, setMenu] = useState(null) // long-press: play / shuffle / queue
   const [queue, setQueue] = useState(null) // the up-next list, when opened
   const [note, setNote] = useState(null) // a transient confirmation
@@ -630,6 +632,7 @@ export default function App () {
       on('relay:consent-needed', (d) => {
         setRelayAsk({ libraryId: d.libraryId, libraryName: d.libraryName })
       }),
+      on('play:refused', (d) => { haptic('warn'); setRelayOff({ libraryId: d.libraryId, libraryName: d.libraryName }) }),
 
       // The operator renamed the library on the dashboard; the worklet caught it on connect and
       // persisted it. Reflect it live in the header, the Settings switcher, and the merged chips.
@@ -1124,13 +1127,13 @@ export default function App () {
   // app, as it should at the root. A ref, because the 'back' listener registers
   // once and must still see the latest state.
   // The notes wait for anything else that is open.
-  const showNotes = !!(notes && state.host && !(scanning || donate || ownerTour || reqComposer || ownerPair || confirming || menu || viewing || display || addingTo || naming || relayAsk || problem || addingLibrary))
+  const showNotes = !!(notes && state.host && !(scanning || donate || ownerTour || reqComposer || ownerPair || confirming || menu || viewing || display || addingTo || naming || relayAsk || relayOff || problem || addingLibrary))
   const navRef = useRef({})
   navRef.current = { scanning, viewing, expanded, stack, tab, host: state.host, obPhase, obOwner, addingLibrary }
 
   const canBack = !!(
     showNotes || scanning || donate || nudge || ownerTour || reqComposer || ownerPair || confirming || menu || viewing || problem ||
-    display || addingTo || naming || relayAsk || speakerOpen || speedOpen || bookmarksOpen || chaptersOpen || lyricsOpen || sleepOpen ||
+    display || addingTo || naming || relayAsk || relayOff || speakerOpen || speedOpen || bookmarksOpen || chaptersOpen || lyricsOpen || sleepOpen ||
     expanded ||
     stack.length || tab !== 'library' ||
     // On the onboarding wall there is no stack, but there are cards to walk back
@@ -2403,6 +2406,20 @@ export default function App () {
     } catch (e) { fail('Could not save the change', e.message) }
   }
 
+  // An answer about the relay, given at a song it holds back. After a yes the song starts.
+  function answerRelay (libraryId, value, remember) {
+    call('setRelayAudio', { libraryId, value, remember })
+      .then((r) => {
+        if (r?.hosts) setState(s => ({ ...s, hosts: r.hosts }))
+        if (value !== 'allow') return
+        // The song starts from a new source, so give it back its place.
+        const positionMs = statusRef.current?.positionMs || 0
+        if (nowRef.current && positionMs > 5000) pendingResumeRef.current = { trackId: nowRef.current.trackId, positionMs }
+        return call('playRefused')
+      })
+      .catch(() => {})
+  }
+
   function removeLibrary (host) {
     setConfirming({
       title: `Remove ${host.libraryName || 'this library'}?`,
@@ -3282,16 +3299,7 @@ export default function App () {
           onDecide={(value, remember) => {
             const { libraryId } = relayAsk
             setRelayAsk(null)
-            call('setRelayAudio', { libraryId, value, remember })
-              .then((r) => {
-                if (r?.hosts) setState(s => ({ ...s, hosts: r.hosts }))
-                if (value !== 'allow') return
-                // The song starts from a new source, so give it back its place.
-                const positionMs = statusRef.current?.positionMs || 0
-                if (nowRef.current && positionMs > 5000) pendingResumeRef.current = { trackId: nowRef.current.trackId, positionMs }
-                return call('playRefused')
-              })
-              .catch(() => {})
+            answerRelay(libraryId, value, remember)
           }}
           // Dismissing without choosing is NOT a decision, so the consent stays 'ask'. But
           // the worklet only raises this event ONCE per library (its relayAsked debounce),
@@ -3305,6 +3313,18 @@ export default function App () {
             call('setRelayAudio', { libraryId, value: 'ask', remember: false }).catch(() => {})
           }}
         />
+      )}
+      {relayOff && (
+        <Popup
+          title='Could not play this'
+          cancel='Close' onClose={() => setRelayOff(null)}
+          confirm='Stream via relay' onConfirm={() => { haptic('light'); setRelayOff(null); answerRelay(relayOff.libraryId, 'allow', true) }}
+        >
+          <p>
+            You turned off the relay for {relayOff.libraryName || 'this library'}, and this network won’t let
+            your phone reach it directly. Downloaded albums still play.
+          </p>
+        </Popup>
       )}
       {problem && <Failure {...problem} onClose={() => setProblem(null)} />}
     </>

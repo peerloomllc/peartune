@@ -796,15 +796,21 @@ function relayAudioGate ({ libraryId, trackId }) {
     consent: relaySession.get(lib) || hostList.relayAudioFor(loadHostsFile(), lib)
   })
 
-  if (decision === 'ask' && !relayAsked.has(lib)) {
-    relayAsked.add(lib)
+  const say = (event) => {
     const h = loadHostsFile().hosts.find((x) => x.libraryId === lib)
-    emit('relay:consent-needed', {
+    emit(event, {
       libraryId: lib,
       libraryName: h ? labelFor(lib, h.libraryName) : null,
       trackId: trackId || null
     })
   }
+  if (decision === 'ask' && !relayAsked.has(lib)) {
+    relayAsked.add(lib)
+    say('relay:consent-needed')
+  }
+  // A standing no asks nothing. The shell hears which song it held back, so the screen can
+  // say why it does not play.
+  if (decision === 'refuse') say('relay:refused')
   return decision
 }
 
