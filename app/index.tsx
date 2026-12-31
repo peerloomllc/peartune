@@ -234,6 +234,8 @@ export default function App () {
   // track ending on its own - only the latter should trip end-of-track sleep.
   const manualNav = useRef(0)
   const playSeq = useRef(0)
+  // The last restoreQueue run, so the next one waits for it.
+  const restoring = useRef<Promise<any>>(Promise.resolve())
   // Set while "Shuffle library" is playing: { libraryId } to keep adding random songs from
   // (null = every library). See topUp.
   const mix = useRef<any>(null)
@@ -1571,6 +1573,10 @@ export default function App () {
   // while the music kept playing, and offered "Continue listening" for the very track it
   // was already playing. So re-announce to the UI instead. The lock screen and the player
   // are deliberately not touched - nothing is wrong with them.
+  //
+  // ONE AT A TIME (see `restoring`). The UI asks at start and again for every library that
+  // connects, and a second run used to stop the first one halfway: no player on the screen,
+  // and the saved place overwritten with 0.
   async function restoreQueue () {
     if (player.current) {
       announceToUi(indexRef.current)
@@ -1613,6 +1619,8 @@ export default function App () {
       repeatRef.current = Number(saved.repeat) || 0
 
       const p = await ensurePlayer(urls, index)
+      // The player's first report still says 0:00. It must not be saved over the saved place.
+      lastPersist.current = Date.now()
       if (seq !== playSeq.current) return { restored: false }
       px()?.setShuffle(shuffleRef.current)
       px()?.setRepeatMode(repeatRef.current)
@@ -2137,7 +2145,7 @@ export default function App () {
       next,
       prev,
       stop,
-      restore: () => restoreQueue(),
+      restore: () => (restoring.current = restoring.current.catch(() => {}).then(restoreQueue)),
       // A library switch (multi-host): drain the current track then bring up the new library's
       // queue, or swap straight to it if nothing is playing. Called by the UI on host:switched.
       switchQueue: () => switchQueue(),
