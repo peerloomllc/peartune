@@ -2973,6 +2973,7 @@ export default function App () {
       <DownloadScreen
         id={top.id} name={top.name} now={now} onBack={pop}
         onPlay={playFrom} onPlayAll={playAll} onQueue={enqueue} onLong={setMenu}
+        pinning={pinning[top.id]} onPin={state.demo ? null : () => pinAlbum(top.id)}
         onUnpin={() => unpinAlbum(top.id)} onResumeBook={playBookFromPage}
       />
     )
@@ -3029,7 +3030,7 @@ export default function App () {
         favs={favs} onFav={favSupported ? onFav : null}
         playlists={playlists} plSupported={plSupported}
         serverPls={serverPls} sourceName={sourceText(state)}
-        downloads={downloads}
+        downloads={downloads} pinning={pinning}
         reqSupported={reqSupported} myRequests={myRequests}
         onNewRequest={() => { haptic('light'); setReqComposer({ name: '' }) }}
         onRemoveRequest={removeRequest}
@@ -4388,7 +4389,7 @@ function FavEmpty () {
 function You ({
   state, density, now, handoff, playing, onPlayHere, youView, onYouView,
   favSupported, favItems, mostPlayed, favs, onFav,
-  playlists, plSupported, serverPls, sourceName, downloads,
+  playlists, plSupported, serverPls, sourceName, downloads, pinning,
   reqSupported, myRequests, onNewRequest, onRemoveRequest,
   isOwner, ownerLibraryName, ownedLibs, manageLib, onSwitchManageLib, ownerDevices, selfKey, onRevokeDevice,
   ownerReqs, onResolveRequest, onOwnerPair, onToast,
@@ -4471,7 +4472,7 @@ function You ({
               onOpen={onOpenPlaylist} onOpenServer={onOpenServerPlaylist} onNew={onNewPlaylist}
             />
           : view === 'downloads'
-            ? <DownloadsView downloads={downloads} d={D} onOpen={onOpenDownload} onLong={onLong} />
+            ? <DownloadsView downloads={downloads} pinning={pinning} d={D} onOpen={onOpenDownload} onLong={onLong} />
           : view === 'requests'
             ? <RequestsView requests={myRequests} onNew={onNewRequest} onRemove={onRemoveRequest} />
           : view === 'manage'
@@ -4596,7 +4597,7 @@ function PlaylistRows ({ items, onOpen, server }) {
 // no connection - the list comes from the local pin registry. Tapping opens the offline
 // album detail (DownloadScreen). Covers may fall back to a placeholder offline (art is not
 // cached in v1).
-function DownloadsView ({ downloads, d, onOpen, onLong }) {
+function DownloadsView ({ downloads, pinning, d, onOpen, onLong }) {
   if (!downloads) return <SkeletonGrid d={d} />
   if (!downloads.length) return <DownloadsEmpty />
   const list = d.cols === 1
@@ -4616,7 +4617,7 @@ function DownloadsView ({ downloads, d, onOpen, onLong }) {
               {[a.artist, a.count ? `${a.count} track${a.count === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}
             </div>
           </div>
-          {a.complete === false && <span className='dlbadge'>Downloading…</span>}
+          {a.complete === false && <span className='dlbadge'>{pinning[a.id] ? 'Downloading…' : 'Not finished'}</span>}
         </Tile>
       ))}
     </div>
@@ -4694,7 +4695,7 @@ function RequestsView ({ requests, onNew, onRemove }) {
 // A downloaded album's own screen, sourced entirely from the local pin registry - so it
 // renders and plays with NO connection, even from a cold launch. The shim serves each
 // track from disk.
-function DownloadScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, onLong, onUnpin, onResumeBook }) {
+function DownloadScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, onLong, pinning, onPin, onUnpin, onResumeBook }) {
   const [dl, setDl] = useState(null)
   const [err, setErr] = useState(null)
   useEffect(() => {
@@ -4703,9 +4704,10 @@ function DownloadScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, on
       .then(d => { if (live) setDl(d || false) })
       .catch(e => { if (live) setErr(e.message) })
     return () => { live = false }
-  }, [id])
+  }, [id, !pinning]) // again when a download of it ends
 
   const tracks = dl?.tracks || []
+  const status = pinning ? 'Downloading…' : dl?.complete === false ? 'Not finished' : 'Downloaded'
   return (
     <div className='app'>
       <Back onClick={onBack} />
@@ -4719,8 +4721,13 @@ function DownloadScreen ({ id, name, now, onBack, onPlay, onPlayAll, onQueue, on
             <div className='headmeta'>
               <h1>{dl.name || name}</h1>
               <p className='muted sm'>
-                {[dl.artist, `${tracks.length} track${tracks.length === 1 ? '' : 's'}`, 'Downloaded'].filter(Boolean).join(' · ')}
+                {[dl.artist, `${tracks.length} track${tracks.length === 1 ? '' : 's'}`, status].filter(Boolean).join(' · ')}
               </p>
+              {onPin && status !== 'Downloaded' && (
+                <div className='headacts'>
+                  <DownloadButton pinning={pinning} onPin={onPin} label='Finish download' />
+                </div>
+              )}
             </div>
           </div>
           {tracks.length > 0 && (
@@ -4868,7 +4875,7 @@ function FavHeart ({ on, onToggle, label }) {
 
 // Download / Downloaded / Downloading, in the same pill as the favorite heart. While a
 // download runs it shows a spinner and the track count; tapping a finished one removes it.
-function DownloadButton ({ pinned, pinning, onPin, onUnpin }) {
+function DownloadButton ({ pinned, pinning, onPin, onUnpin, label = 'Download' }) {
   if (pinning) {
     return (
       <button className='favhead' disabled aria-label='Downloading'>
@@ -4886,9 +4893,9 @@ function DownloadButton ({ pinned, pinning, onPin, onUnpin }) {
     )
   }
   return (
-    <button className='favhead' onClick={onPin} aria-label='Download album'>
+    <button className='favhead' onClick={onPin} aria-label={`${label} album`}>
       <DownloadSimple size={20} weight='bold' />
-      <span>Download</span>
+      <span>{label}</span>
     </button>
   )
 }

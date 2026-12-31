@@ -4616,9 +4616,11 @@ const methods = {
     }
   },
 
-  // The set of pinned album ids, so an album screen can show Download vs Downloaded.
+  // The albums whose download is finished, so an album screen can show Download vs Downloaded.
+  // One that was cut off is not among them: Download then fetches the songs it still misses.
   pinnedAlbums () {
-    return { ids: Object.keys(loadPins()) }
+    const pins = loadPins()
+    return { ids: Object.keys(pins).filter(id => pins[id].complete !== false) }
   },
 
   setDownloadCellular ({ on }) {

@@ -282,6 +282,22 @@ test('demo mode installs the shipped media and serves a browsable library', asyn
     assert.equal(await call('resumeLatest'), null)
   })
 
+  await t.test('a download that was cut off is not listed as downloaded', async () => {
+    const pins = path.join(DATA_DIR, 'lib', r.host.libraryId, 'pins.json')
+    const pin = (id, more) => ({ id, name: id, tracks: [], addedAt: 1, ...more })
+    fs.mkdirSync(path.dirname(pins), { recursive: true })
+    fs.writeFileSync(pins, JSON.stringify({ done: pin('done', { complete: true }), cut: pin('cut', { complete: false }), old: pin('old') }))
+    try {
+      assert.deepEqual((await call('pinnedAlbums')).ids, ['done', 'old'])
+      // Still in Downloads, where it can be finished or removed.
+      const shown = Object.fromEntries((await call('downloads')).items.map((d) => [d.id, d.complete]))
+      assert.deepEqual(shown, { done: true, cut: false, old: true })
+      assert.equal((await call('downloadDetail', { albumId: 'cut' })).complete, false)
+    } finally {
+      fs.rmSync(pins)
+    }
+  })
+
   await t.test('leaving demo mode gives the bytes back', async () => {
     const out = await call('disableDemo')
     assert.equal(out.retired, true)
