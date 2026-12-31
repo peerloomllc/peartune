@@ -242,7 +242,8 @@ function refreshMenu () {
         { type: 'separator' }]
     : []
 
-  const loginRow = startAtLogin.offered
+  // Not next to a service: the server starts with the computer then, whatever this says.
+  const loginRow = startAtLogin.offered && !serviceOwned
     ? [{
         id: 'login',
         type: 'checkbox',

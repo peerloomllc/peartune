@@ -152,7 +152,8 @@ to run as admin because it registers a background service; the Linux `.deb` does
 with a systemd unit. The Mac app installs nothing outside its own bundle by default - it
 registers its own login item on first launch - so there is nothing for an installer to do.
 After that first start only the tick "Start at login" in the tray menu or the system's own
-settings change it, on a Mac and on Windows. An update never does.
+settings change it, on a Mac and on Windows. An update never does. The tick is left out next
+to the Windows service, which starts with the computer anyway.
 (The wizard you may remember is the PearCircle/PearCal *seeder*, which does install system
 files. PearCal's desktop app is a `.dmg` like this one.) See DECISIONS 2026-08-01.
 
