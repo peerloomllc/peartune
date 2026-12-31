@@ -28,6 +28,7 @@ window.addEventListener('keydown', (e) => {
 export function useOverPage (close) {
   const me = useRef({ box: { current: null } }).current
   const before = useRef(document.activeElement).current // read before a field in here takes the focus
+  const y = useRef(window.scrollY).current
   me.close = close
   useEffect(() => {
     open.push(me)
@@ -35,6 +36,9 @@ export function useOverPage (close) {
     return () => {
       open.splice(open.indexOf(me), 1)
       if (before?.isConnected && before !== document.body) before.focus({ preventScroll: true })
+      // An iPhone moves the page up for the keyboard and leaves it there. Only that is undone:
+      // an action in here that opened another page has put it at the top.
+      if (window.scrollY > y) window.scrollTo(0, y)
     }
   }, [])
   return me.box
