@@ -8,8 +8,9 @@ description: |
   between your phone and that machine.
 
   No port forwarding, no VPN, no dynamic DNS, no account, and no copy of your
-  library in anyone's cloud. The music never leaves your hardware: it streams
-  through the live connection while it plays.
+  library in anyone's cloud. The music stays on your machine and streams straight
+  to your phone. Albums you download and songs you played recently are also kept
+  on the phone, so they play offline.
 
   It reads the library you already have. Point it at Navidrome, Jellyfin, Emby
   or anything else that speaks the Subsonic API and it uses your tags, your
@@ -32,8 +33,9 @@ description: |
   member in, each as their own person with their own devices, their own
   favourites and their own resume points, and no login to pass around. The
   owner sees every device on their dashboard and can revoke one, or everything
-  one person holds, in a second - mid-song, not "on next login". Nobody who is
-  let in ever receives a copy of a file.
+  one person holds, in a second - mid-song, not "on next login". People who are
+  let in can keep music on their phone to play offline. Once removed, it stops
+  playing within 14 days.
 
   Two things worth stating plainly. First, PearTune needs that machine running
   the PearTune host - it is the source of the music, so this is not a player for

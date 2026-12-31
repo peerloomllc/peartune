@@ -25,7 +25,8 @@ dynamic DNS, no account, and no copy of your music on anyone else's server.
 
 **The machine does not have to be yours.** If a friend runs a host, they can let you in
 as your own person with your own devices, and cut you off again in a second. You never
-get a login, and no file is ever copied to you.
+get a login. You can keep music on your phone to play offline; if they remove you, it
+stops playing within 14 days.
 
 ---
 
@@ -191,7 +192,8 @@ the next track or reconnect. Everything new is denied.
 The one deliberate exception: whatever the phone had already buffered may finish playing.
 That is on purpose - it is the same mechanism that keeps your own music playing when you
 walk out of wifi range onto mobile data. What revocation guarantees is that nothing
-**new** gets through.
+**new** gets through. Music the phone downloaded earlier stays on it and stops playing
+within 14 days.
 
 ---
 

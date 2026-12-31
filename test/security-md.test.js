@@ -41,6 +41,21 @@ test('"there are no passwords or tokens" holds: no bearer credential on the wire
   }
 })
 
+test('the speaker port, its links and the 14 days for downloads match the code', () => {
+  const cast = read('host/cast.js')
+  assert.match(cast, /PEARTUNE_CAST_PORT \|\| 8742\)/)
+  assert.match(security, /port 8742/)
+  assert.equal(require('../host/cast').TOKEN_TTL_MS, 60 * 60 * 1000)
+  assert.match(security, /after one\s+hour/)
+  assert.match(cast, /randomBytes\(32\)/)
+  assert.match(security, /32 random bytes/)
+  // The app, README, store listings and website all name the same 14 days.
+  assert.match(read('src/bare.js'), /LEASE_GRACE_MS = 14 \* 24 \* 60 \* 60 \* 1000/)
+  for (const f of ['SECURITY.md', 'README.md', 'src/ui/App.jsx', 'zapstore.yaml', 'umbrel/umbrel-app.yml', 'metadata/ios/version/default/en-US.json']) {
+    assert.match(read(f), /within 14 days/, `${f} should say how long downloads play after a revoke`)
+  }
+})
+
 test('"the allow-list is never replicated" is still how the grant store is built', () => {
   assert.match(security, /host-local and never replicated/i)
   // The store moved into @peerloom/host with the rest of the admission path.

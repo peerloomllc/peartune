@@ -32,8 +32,8 @@ description:
     DNS, an account, or any cloud copy of your files.
 
     Your phone reaches this host directly over an encrypted peer-to-peer connection
-    (HyperDHT), authenticated by device key - there is no password, token, or
-    connection string anywhere in the design. The host holds the allow-list and is
+    (HyperDHT), authenticated by device key, so phones need no password. The host
+    holds the allow-list and is
     the sole authority on who gets in: revoke a phone from the dashboard and its
     access is cut within a second, mid-song.
 
