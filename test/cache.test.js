@@ -121,6 +121,36 @@ test('setPinned protects a track from eviction; unpinning makes it LRU again', a
   assert.equal(cache.isPinned('pinned'), false)
 })
 
+test('files a closed app was still writing are gone after the next start, finished songs stay', async (t) => {
+  const d = await dir(t)
+  const before = new AudioCache({ dir: d })
+  await put(before, 'done', Buffer.alloc(1000))
+  const sink = before.createSink('cut-off', { mime: 'audio/flac', size: 1000 })
+  sink.write(Buffer.alloc(400))
+  await new Promise((resolve) => sink.stream.once('open', resolve))
+  const parts = () => fs.readdirSync(d).filter((f) => f.includes('.part'))
+  assert.equal(parts().length, 1, 'the unfinished file is there')
+
+  const after = new AudioCache({ dir: d })
+  assert.deepEqual(parts(), [])
+  assert.equal(after.has('done'), true)
+  assert.equal(fs.statSync(path.join(d, 'done')).size, 1000)
+  sink.abort()
+})
+
+test('clear() takes unfinished files too, and one still being written is not kept', async (t) => {
+  const d = await dir(t)
+  const cache = new AudioCache({ dir: d })
+  await put(cache, 'done', Buffer.alloc(1000))
+  const sink = cache.createSink('running', { mime: 'audio/flac', size: 1000 })
+  sink.write(Buffer.alloc(1000))
+  await new Promise((resolve) => sink.stream.once('open', resolve))
+  cache.clear()
+  assert.deepEqual(fs.readdirSync(d), ['index.json'])
+  assert.equal(await sink.commit(), false)
+  assert.equal(cache.has('running'), false)
+})
+
 test('the index survives a reopen (it is on disk)', async (t) => {
   const d = await dir(t)
   const c1 = new AudioCache({ dir: d })
