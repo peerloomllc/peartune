@@ -167,6 +167,7 @@ export default function App () {
   // the page, which also needs the number for what has to grow around the letters.
   const textSize = Math.round(Math.min(Math.max(useWindowDimensions().fontScale, 1), MAX_TEXT) * 100)
   const webRef = useRef<WebView>(null)
+  const [webViewGen, setWebViewGen] = useState(0) // counting up mounts a new WebView
   const workletRef = useRef<any>(null)
   const ipcRef = useRef<any>(null)
   const pending = useRef<Map<number, Pending>>(new Map())
@@ -2347,6 +2348,7 @@ export default function App () {
       )}
       {uiHtml && (
         <WebView
+          key={webViewGen}
           ref={webRef}
           // The other half of the resume-freeze recovery. Our terminate above kills the renderer,
           // which lands here with didCrash=false; reloading binds a FRESH render process to the
@@ -2356,6 +2358,13 @@ export default function App () {
           onRenderProcessGone={(e: any) => {
             console.warn('[webview] render process gone, didCrash=' + e?.nativeEvent?.didCrash + ' -> reload')
             webRef.current?.reload()
+          }}
+          // The same on iPhone: iOS ends the page's process while the app waits in the
+          // background, and without this the screen stays black. reload() would ask for
+          // https://localhost/ itself, which never loads, so a new WebView gets the page again.
+          onContentProcessDidTerminate={() => {
+            console.warn('[webview] content process ended -> new WebView')
+            setWebViewGen((n) => n + 1)
           }}
           // THE baseUrl IS NOT DECORATION - the QR scanner does not work without
           // it. getUserMedia only exists in a SECURE CONTEXT. Loaded as a bare
