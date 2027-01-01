@@ -1,5 +1,43 @@
 [
   {
+    "version": "1.1.17",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Shuffle library plays random songs from everything you have.",
+          "Keep playing adds similar songs when your queue is about to end. Turn it on in Settings.",
+          "A button with three dots on songs, albums, artists and genres shows everything you can do with them.",
+          "Drag the seek bar to jump to any point in a song."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "Update PearTune on the computer with your music too. Several of these changes are in both parts.",
+          "Text is easier to read, buttons are larger, and PearTune follows your phone's text size. You can also zoom with two fingers.",
+          "When a song can't play, PearTune says why.",
+          "A download that was cut off says \"Not finished\", and you can finish it.",
+          "Pairing links open PearTune by themselves.",
+          "Converting songs on the computer is faster.",
+          "PearTune checks that an update for the computer really comes from PeerLoom. On a Mac it now needs macOS 13 or newer."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Shuffle plays every song once before it repeats.",
+          "Songs in .m4a files from Navidrome and Jellyfin now play, and so do Opus songs on iPhone.",
+          "Audiobooks keep your place when the computer can't be reached.",
+          "A paused song is still there, at the same place, after you open PearTune again.",
+          "On iPhone, the screen no longer stays empty after PearTune was in the background for a while.",
+          "Windows: phones can connect without changing the firewall yourself, and \"Update now\" works.",
+          "Linux: PearTune opens on Ubuntu 24.04, as .deb and as AppImage."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.1.16",
     "sections": [
       {
@@ -167,44 +205,6 @@
         "title": "Good to Know",
         "items": [
           "Audiobooks need the updated PearTune on your server as well as on your phone."
-        ]
-      }
-    ]
-  },
-  {
-    "version": "1.0.7",
-    "sections": [
-      {
-        "title": "New features",
-        "items": [
-          "Share only part of your library. Tick the folders each person should hear, and everything else disappears for them. It applies while they are listening, and widening it back brings their favourites with it.",
-          "Sign out every other browser, from the dashboard.",
-          "Accept a new name from someone's device without moving it elsewhere."
-        ]
-      },
-      {
-        "title": "Improvements",
-        "items": [
-          "A device whose access was removed now says so, instead of looking like a network problem. It remembers while offline, stops retrying and reconnects by itself if you let it back in.",
-          "Dashboard changes reach a listening phone at once, with no reconnect.",
-          "Skipping a track stops your server converting music you skipped past.",
-          "Music one owner adds stops showing as an open request on everyone else's dashboard."
-        ]
-      },
-      {
-        "title": "Bug fixes",
-        "items": [
-          "Renaming someone no longer changes the name their own phone shows.",
-          "A device moved to another person mid-song files its progress under the right one.",
-          "The \"Continue listening\" card no longer lingers after your session is restored."
-        ]
-      },
-      {
-        "title": "Security",
-        "items": [
-          "Your desktop dashboard now answers only your own computer. A website you had open could previously send it commands. Servers with a password, like Umbrel, were never exposed.",
-          "The app opens only web, email and payment links, and asks for the camera alone.",
-          "Your server's identity key and dashboard password are locked down on every read."
         ]
       }
     ]

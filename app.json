@@ -2,14 +2,14 @@
   "expo": {
     "name": "PearTune",
     "slug": "peartune",
-    "version": "1.1.16",
+    "version": "1.1.17",
     "newArchEnabled": true,
     "orientation": "portrait",
     "scheme": "peartune",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.peartune",
-      "versionCode": 1001016,
+      "versionCode": 1001017,
       "permissions": [
         "CAMERA",
         "INTERNET",
@@ -86,7 +86,7 @@
           }
         }
       },
-      "buildNumber": "22"
+      "buildNumber": "23"
     },
     "plugins": [
       [

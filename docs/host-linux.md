@@ -121,7 +121,7 @@ docker run -d --name peartune-host \
   -e PEARTUNE_NAME="My Library" \
   -v "$PWD/data:/data" \
   -v /srv/music:/music:ro \
-  ghcr.io/peerloomllc/peartune-host:0.2.62
+  ghcr.io/peerloomllc/peartune-host:0.2.63
 docker logs peartune-host   # generated password
 ```
 
