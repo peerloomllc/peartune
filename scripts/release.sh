@@ -2344,3 +2344,8 @@ if [ -n "${UMBREL_STORE_DIR:-}" ] && [ -d "${UMBREL_STORE_DIR}/.git" ]; then
     echo "    a future bump made on this branch would not publish."
   fi
 fi
+
+# ---------------------------------------------------------------------------
+# 13d. Official Umbrel store: show the update request and send it after a yes
+# ---------------------------------------------------------------------------
+release_umbrel_official peartune || exit 1
