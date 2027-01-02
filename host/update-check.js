@@ -63,7 +63,8 @@ function isNewer (latest, current) {
 // the listing's version: field, and a second banner inside the dashboard telling the user
 // to go and download an installer would be actively wrong there.
 //
-// /.dockerenv is what the seeder keys off and it is present in Docker and Podman alike.
+// PEARTUNE_CONTAINER is set by the image; /.dockerenv (Docker) and /run/.containerenv
+// (Podman) cover custom container runs too.
 // PEARTUNE_NO_UPDATE_CHECK turns it off anywhere else (packagers, distro builds).
 // WHERE THE HOST'S OWN VERSION COMES FROM, which is not one place, because the host
 // ships in three layouts that disagree about what `..` means:
@@ -98,8 +99,9 @@ function hostVersion ({ env = process.env, load = (p) => require(p) } = {}) {
 
 function updatesDisabled ({ env = process.env, fs = require('fs') } = {}) {
   if (env.PEARTUNE_NO_UPDATE_CHECK) return { disabled: true, reason: 'PEARTUNE_NO_UPDATE_CHECK' }
+  if (env.PEARTUNE_CONTAINER) return { disabled: true, reason: 'container' }
   try {
-    if (fs.existsSync('/.dockerenv')) return { disabled: true, reason: 'container' }
+    if (fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv')) return { disabled: true, reason: 'container' }
   } catch {}
   return { disabled: false, reason: null }
 }

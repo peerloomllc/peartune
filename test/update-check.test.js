@@ -84,9 +84,13 @@ test('IN A CONTAINER THE CHECK IS OFF - Umbrel and the image own updates there',
   // by umbrelOS off the store listing's version; a second banner in the dashboard telling
   // them to download an installer would be telling them to do the wrong thing.
   const fakeFs = { existsSync: (p) => p === '/.dockerenv' }
+  const podmanFs = { existsSync: (p) => p === '/run/.containerenv' }
+  const noFs = { existsSync: () => false }
   assert.deepEqual(updatesDisabled({ env: {}, fs: fakeFs }), { disabled: true, reason: 'container' })
-  assert.deepEqual(updatesDisabled({ env: { PEARTUNE_NO_UPDATE_CHECK: '1' }, fs: { existsSync: () => false } }), { disabled: true, reason: 'PEARTUNE_NO_UPDATE_CHECK' })
-  assert.deepEqual(updatesDisabled({ env: {}, fs: { existsSync: () => false } }), { disabled: false, reason: null })
+  assert.deepEqual(updatesDisabled({ env: {}, fs: podmanFs }), { disabled: true, reason: 'container' })
+  assert.deepEqual(updatesDisabled({ env: { PEARTUNE_CONTAINER: '1' }, fs: noFs }), { disabled: true, reason: 'container' })
+  assert.deepEqual(updatesDisabled({ env: { PEARTUNE_NO_UPDATE_CHECK: '1' }, fs: noFs }), { disabled: true, reason: 'PEARTUNE_NO_UPDATE_CHECK' })
+  assert.deepEqual(updatesDisabled({ env: {}, fs: noFs }), { disabled: false, reason: null })
 })
 
 test('GitHub being down does not throw, and does not retract what we knew', async () => {
@@ -133,6 +137,7 @@ test('every refusal to check returns null and a reason, and starts nothing', () 
   // the desktop tray cannot drift into different answers.
   const cases = [
     [{ env: { PEARTUNE_NO_UPDATE_CHECK: '1' } }, 'PEARTUNE_NO_UPDATE_CHECK'],
+    [{ env: { PEARTUNE_CONTAINER: '1' } }, 'container'],
     [{ env: {}, versionOf: () => null }, 'unknown version']
   ]
   for (const [opts, reason] of cases) {
