@@ -141,3 +141,72 @@ test('Android offers PearTune for its own links only', () => {
   assert.deepEqual(pear, ['<data android:scheme="pear" android:host="peartune" android:pathPrefix="/pair"/>'])
   assert.match(manifest, /android:autoVerify="true"[\s\S]*android:host="peerloomllc.com" android:pathPrefix="\/peartune\/pair"/)
 })
+
+test('remount after a warm pairing link does not replay the stale launch link', async () => {
+  const vm = require('node:vm')
+  const shell = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app/index.tsx'), 'utf8')
+  const vars = shell.match(/let pendingPairLink: string \| null = null[\s\S]*?let handledInitialUrl: string \| null = null/)
+  const effect = shell.match(/const isPairLink = \(u: any\)[\s\S]*?useEffect\(\(\) => \{([\s\S]*?)\n  \}, \[\]\)/)
+  assert.ok(vars && effect, 'deep-link handler block not found in app/index.tsx')
+
+  const u1 = 'https://peerloomllc.com/peartune/pair#v=1&rv=' + z32.encode(rv) + '&host=' + z32.encode(hostKey) + '&name=One'
+  const u2 = 'https://peerloomllc.com/peartune/pair#v=1&rv=' + z32.encode(rv) + '&host=' + z32.encode(hostKey) + '&name=Two'
+
+  const makeHarness = (getInitialURL) => {
+    const taken = []
+    let onUrl = null
+    const ctx = vm.createContext({
+      Linking: {
+        getInitialURL,
+        addEventListener: (_e, cb) => { onUrl = cb; return { remove: () => {} } }
+      },
+      toWeb: (name) => { if (name === 'link:pending') taken.push(ctx.readPending()) },
+      console: { warn: () => {} }
+    })
+    const varsJs = vars[0].replace(/: string \| null/g, '')
+    const bodyJs = effect[0]
+      .replace('(u: any)', '(u)')
+      .replace('(url: string, how: string)', '(url, how)')
+      .replace('u as string', 'u')
+      .replace(/^[\s\S]*?useEffect\(\(\) => \{/, 'globalThis.mount = () => {')
+      .replace(/\n  \}, \[\]\)$/, '\n}')
+    const isPairLinkJs = effect[0].slice('const isPairLink = '.length, effect[0].indexOf('\n  useEffect')).replace('(u: any)', '(u)')
+    vm.runInContext(`${varsJs}\nglobalThis.readPending = () => pendingPairLink\nconst isPairLink = ${isPairLinkJs}\n${bodyJs}`, ctx)
+    return {
+      mount: () => ctx.mount(),
+      emit: (url) => onUrl({ url }),
+      pending: () => ctx.readPending(),
+      taken
+    }
+  }
+
+  // Cold start with u1, then warm u2 triggers a remount
+  const h1 = makeHarness(() => Promise.resolve(u1))
+  const unmount1 = h1.mount()
+  await Promise.resolve()
+  assert.equal(h1.pending(), u1)
+  h1.emit(u2)
+  unmount1()
+  h1.mount()
+  await Promise.resolve()
+  assert.equal(h1.pending(), u2)
+  assert.deepEqual(h1.taken, [u1, u2])
+
+  // Warm u2 arrives before the first getInitialURL resolves u1
+  let resolveLaunch
+  const h2 = makeHarness(() => new Promise((r) => { resolveLaunch = r }))
+  h2.mount()
+  h2.emit(u2)
+  resolveLaunch(u1)
+  await Promise.resolve()
+  assert.equal(h2.pending(), u2)
+  assert.deepEqual(h2.taken, [u2])
+
+  // Launcher start (null), then warm u2
+  const h3 = makeHarness(() => Promise.resolve(null))
+  h3.mount()
+  await Promise.resolve()
+  assert.equal(h3.pending(), null)
+  h3.emit(u2)
+  assert.equal(h3.pending(), u2)
+})

@@ -115,6 +115,9 @@ type Pending = { resolve: (v: any) => void; reject: (e: any) => void }
 // asks gets the link. It also makes the two orderings equivalent: if the remount lands after the
 // stash, the new mount's boot-time take collects it; if before, the link:pending nudge does.
 let pendingPairLink: string | null = null
+// Remember that getInitialURL has already been handled (or superseded by a warm url event),
+// so a later remount on Android or iOS never replays the stale first link over a newer one.
+let handledInitialUrl: string | null = null
 
 // The shell paints the strip behind the status bar and under the WebView, so it
 // has to know the theme too - otherwise a light UI sits under a black notch. The
@@ -340,12 +343,21 @@ export default function App () {
       pendingPairLink = url
       toWeb('link:pending', {})
     }
-    Linking.getInitialURL()
-      .then((u) => { if (!cancelled && isPairLink(u)) take(u as string, 'launch') })
-      .catch(() => {})
+    if (handledInitialUrl === null) {
+      Linking.getInitialURL()
+        .then((u) => {
+          if (cancelled || handledInitialUrl !== null) return
+          handledInitialUrl = typeof u === 'string' ? u : ''
+          if (isPairLink(u)) take(u as string, 'launch')
+        })
+        .catch(() => {})
+    }
     // The WARM case: a link tapped while the app is already open.
     const sub = Linking.addEventListener('url', ({ url }) => {
-      if (isPairLink(url)) take(url, 'event')
+      if (isPairLink(url)) {
+        handledInitialUrl = url
+        take(url, 'event')
+      }
     })
     return () => { cancelled = true; sub.remove() }
   }, [])
