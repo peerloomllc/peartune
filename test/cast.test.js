@@ -815,3 +815,53 @@ test('publicConfig never leaks the token, only whether one is set', () => {
   assert.equal(pub.token, undefined)
   assert.equal(JSON.stringify(pub).includes('super-secret'), false)
 })
+
+test('enqueue uses silenceUrl instead of urlFor while casting', async () => {
+  const vm = require('node:vm')
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const shell = fs.readFileSync(path.join(__dirname, '..', 'app/index.tsx'), 'utf8')
+  const start = shell.indexOf('  async function enqueue ({ queue }: any) {')
+  assert.notEqual(start, -1, 'enqueue not found in app/index.tsx')
+  const end = shell.indexOf('\n  }\n', start)
+  assert.notEqual(end, -1, 'end of enqueue not found in app/index.tsx')
+  const fnJs = shell.slice(start, end + 4)
+    .replace('({ queue }: any)', '({ queue })')
+    .replace(/: string\[\]/g, '')
+    .replace(/: any/g, '')
+
+  const run = async (casting) => {
+    const calls = []
+    const added = []
+    const ctx = vm.createContext({
+      switchDrain: { current: null },
+      player: { current: {} },
+      playSeq: { current: 1 },
+      castMode: { current: casting },
+      queueRef: { current: [{ id: 't0' }] },
+      urlsRef: { current: ['http://127.0.0.1/old'] },
+      call: async (method, args) => {
+        calls.push(args ? `${method}:${args.trackId}` : method)
+        if (method === 'silenceUrl') return { url: 'http://127.0.0.1/silence' }
+        if (method === 'urlFor') return { url: `http://127.0.0.1/track/${args.trackId}` }
+        throw new Error('unexpected call ' + method)
+      },
+      px: () => ({ addQueueSources: (s) => added.push(...s.map((x) => x.uri)) }),
+      persistQueue: () => {},
+      toWeb: () => {}
+    })
+    vm.runInContext(`${fnJs}\nglobalThis.enqueue = enqueue`, ctx)
+    await ctx.enqueue({ queue: [{ id: 't1' }, { id: 't2' }] })
+    return { calls, added, urls: [...ctx.urlsRef.current], queueLength: ctx.queueRef.current.length }
+  }
+
+  const whileCasting = await run(true)
+  assert.deepEqual(whileCasting.calls, ['silenceUrl'])
+  assert.deepEqual(whileCasting.added, ['http://127.0.0.1/silence', 'http://127.0.0.1/silence'])
+  assert.deepEqual(whileCasting.urls, ['http://127.0.0.1/old', 'http://127.0.0.1/silence', 'http://127.0.0.1/silence'])
+  assert.equal(whileCasting.queueLength, 3)
+
+  const normal = await run(false)
+  assert.deepEqual(normal.calls, ['urlFor:t1', 'urlFor:t2'])
+  assert.deepEqual(normal.added, ['http://127.0.0.1/track/t1', 'http://127.0.0.1/track/t2'])
+})

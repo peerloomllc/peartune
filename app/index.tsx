@@ -967,10 +967,16 @@ export default function App () {
 
     const seq = playSeq.current
     try {
-      const urls: string[] = []
-      for (const t of q) {
-        const { url }: any = await call('urlFor', { trackId: t.id })
-        urls.push(url)
+      let urls: string[]
+      if (castMode.current) {
+        const { url }: any = await call('silenceUrl')
+        urls = new Array(q.length).fill(url)
+      } else {
+        urls = []
+        for (const t of q) {
+          const { url }: any = await call('urlFor', { trackId: t.id })
+          urls.push(url)
+        }
       }
       if (seq !== playSeq.current) return // another queue took over meanwhile
       queueRef.current = [...queueRef.current, ...q]
