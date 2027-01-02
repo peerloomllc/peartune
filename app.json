@@ -118,7 +118,8 @@
       "./plugins/with-localhost-cleartext",
       "./plugins/with-standalone-debug",
       "./plugins/with-webview-recovery",
-      "./plugins/with-screenshot-scene"
+      "./plugins/with-screenshot-scene",
+      "./plugins/with-ios-scene-lifecycle"
     ],
     "assets": [
       "./assets/bare-universal.bundle"
