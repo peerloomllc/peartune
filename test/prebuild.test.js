@@ -115,3 +115,33 @@ test('the committed AndroidManifest declares our <queries> intents exactly once'
       '- with-android-queries has duplicated its block again (run a prebuild and commit the result)')
   }
 })
+
+// --- with-ios-scene-lifecycle: keep the iOS 27 scene fix across prebuilds ---
+
+test('the iOS scene-lifecycle plugin is wired up and matches committed ios/', () => {
+  const { patchAppDelegate } = require('../plugins/with-ios-scene-lifecycle')
+  const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'))
+  assert.ok(
+    appJson.expo.plugins.includes('./plugins/with-ios-scene-lifecycle'),
+    'app.json must register ./plugins/with-ios-scene-lifecycle'
+  )
+
+  const committed = fs.readFileSync(path.join(ROOT, 'ios/PearTune/AppDelegate.swift'), 'utf8')
+  assert.equal(patchAppDelegate(committed), committed, 'patchAppDelegate must be idempotent on committed AppDelegate.swift')
+
+  const beforeScene = committed.split('\n\n// with-ios-scene-lifecycle')[0] + '\n'
+  const template = beforeScene.replace(
+    '    // The window is made by SceneDelegate, below.\n',
+    '#if os(iOS) || os(tvOS)\n    window = UIWindow(frame: UIScreen.main.bounds)\n    factory.startReactNative(\n      withModuleName: "main",\n      in: window,\n      launchOptions: launchOptions)\n#endif\n'
+  )
+  assert.equal(
+    patchAppDelegate(template).trimEnd(),
+    committed.trimEnd(),
+    'ios/PearTune/AppDelegate.swift has drifted from plugins/with-ios-scene-lifecycle.js'
+  )
+
+  const plist = fs.readFileSync(path.join(ROOT, 'ios/PearTune/Info.plist'), 'utf8')
+  assert.match(plist, /<key>UIApplicationSceneManifest<\/key>/)
+  assert.match(plist, /<key>UIApplicationSupportsMultipleScenes<\/key>\s*<false\/>/)
+  assert.match(plist, /<string>\$\(PRODUCT_MODULE_NAME\)\.SceneDelegate<\/string>/)
+})
